@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import type { WorkspaceSvg, Block as BlocklyBlock } from "blockly";
 import { Blockly, setDatasetOptions } from "@/lib/blockly";
-import { LightTheme } from "@/lib/blockly/theme";
+import { DarkTheme } from "@/lib/blockly/theme";
 import { toolboxJsonModule4 } from "@/components/toolboxModule4";
 
 import OutputPanel, { type LogItem } from "@/components/OutputPanel";
@@ -22,6 +22,7 @@ import {
 } from "@/data/module4Stages";
 
 const API_BASE = "http://localhost:8000";
+const MODULE3_SEQUENCE = ["1", "2"];
 
 /* ----------------- HTTP helper ----------------- */
 async function fetchJSON<T>(url: string, init?: RequestInit): Promise<T> {
@@ -143,6 +144,20 @@ function pickLine(options: string[], key: string): string {
   return options[idx];
 }
 
+function isShortArchitectureStage(stageId: string | number): boolean {
+  return String(stageId) === "1" || String(stageId) === "2";
+}
+
+function countLayerTypes(ws: WorkspaceSvg | null) {
+  const chain = getMainChain(ws);
+  const types = chain.map((b) => b.type);
+  return {
+    conv: types.filter((t) => t === "m4.layer_conv2d").length,
+    pool: types.filter((t) => t === "m4.layer_pool").length,
+    dense: types.filter((t) => t === "m4.layer_dense").length,
+  };
+}
+
 /* ----------------- Checklist (chain-aware) ----------------- */
 
 function computeChecklist(
@@ -155,9 +170,6 @@ function computeChecklist(
   const mainChain = getMainChain(ws);
   const mainTypes = mainChain.map((b) => b.type);
   const mainIndexOf = (t: string) => mainTypes.indexOf(t);
-
-  const allBlocks = getAllBlocks(ws);
-  const existsAnywhere = (t: string) => allBlocks.some((b) => b.type === t);
 
   const expected =
     stage.expectedOrder && stage.expectedOrder.length
@@ -182,21 +194,30 @@ function computeChecklist(
   // we mark that type as "locally wrong".
   const adjacencyBad = new Map<string, boolean>();
 
-  const ORDER: Record<string, string[]> = {
-    "dataset.select": ["m3.set_split_ratio"],
-    "m3.set_split_ratio": ["m3.apply_split"],
-    "m3.apply_split": ["m4.model_init"],
-    "m4.model_init": ["m4.layer_conv2d"],
-    "m4.layer_conv2d": ["m4.layer_pool"],
-    "m4.layer_pool": ["m4.layer_conv2d", "m4.layer_dense"],
-    "m4.layer_dense": ["m4.layer_dense", "m4.model_summary"],
-    "m4.model_summary": ["m4.train_hparams"],
-    "m4.train_hparams": ["m4.train_start"],
-    "m4.train_start": ["m4.eval_test"],
-    "m4.eval_test": ["dataset.sample_image"],
-    "dataset.sample_image": ["m4.predict_sample"],
-    // after m4.predict_sample we don't enforce anything
-  };
+  const ORDER: Record<string, string[]> =
+    isShortArchitectureStage(stage.id)
+      ? {
+          "dataset.select": ["m4.model_init"],
+          "m4.model_init": ["m4.layer_conv2d"],
+          "m4.layer_conv2d": ["m4.layer_pool"],
+          "m4.layer_pool": ["m4.layer_dense"],
+          "m4.layer_dense": ["m4.model_summary"],
+        }
+      : {
+          "dataset.select": ["m3.set_split_ratio"],
+          "m3.set_split_ratio": ["m3.apply_split"],
+          "m3.apply_split": ["m4.model_init"],
+          "m4.model_init": ["m4.layer_conv2d"],
+          "m4.layer_conv2d": ["m4.layer_pool"],
+          "m4.layer_pool": ["m4.layer_conv2d", "m4.layer_dense"],
+          "m4.layer_dense": ["m4.layer_dense", "m4.model_summary"],
+          "m4.model_summary": ["m4.train_hparams"],
+          "m4.train_hparams": ["m4.train_start"],
+          "m4.train_start": ["m4.eval_test"],
+          "m4.eval_test": ["dataset.sample_image"],
+          "dataset.sample_image": ["m4.predict_sample"],
+          // after m4.predict_sample we don't enforce anything
+        };
 
   for (let i = 0; i < mainTypes.length - 1; i++) {
     const current = mainTypes[i];
@@ -423,8 +444,18 @@ function getSampleConfig(
 
 /* ----------------- Component ----------------- */
 
-export default function StageRunner({ stageId }: { stageId: string }) {
+export default function StageRunner({
+  stageId,
+  moduleContext = "module3",
+}: {
+  stageId: string;
+  moduleContext?: "module2" | "module3";
+}) {
   const router = useRouter();
+  const pathname = usePathname();
+  const effectiveModuleContext = pathname.startsWith("/module2")
+    ? "module2"
+    : moduleContext;
 
   const stage: StageConfig | undefined = useMemo(
     () => module4Stages.find((s) => String(s.id) === String(stageId)),
@@ -432,10 +463,13 @@ export default function StageRunner({ stageId }: { stageId: string }) {
   );
 
   const currentIndex = useMemo(
-    () => module4Stages.findIndex((s) => String(s.id) === String(stageId)),
+    () => MODULE3_SEQUENCE.findIndex((id) => id === String(stageId)),
     [stageId]
   );
-  const nextStage = currentIndex >= 0 ? module4Stages[currentIndex + 1] : undefined;
+  const nextStage =
+    currentIndex >= 0 && currentIndex < MODULE3_SEQUENCE.length - 1
+      ? module4Stages.find((s) => String(s.id) === MODULE3_SEQUENCE[currentIndex + 1])
+      : undefined;
 
   const blocklyDivRef = useRef<HTMLDivElement | null>(null);
   const workspaceRef = useRef<WorkspaceSvg | null>(null);
@@ -570,7 +604,7 @@ export default function StageRunner({ stageId }: { stageId: string }) {
     const ws = Blockly.inject(blocklyDivRef.current, {
       toolbox: toolboxJsonModule4,
       renderer: "zelos",
-      theme: LightTheme,
+      theme: DarkTheme,
       trashcan: true,
       scrollbars: true,
       zoom: { controls: true, wheel: true, startScale: 0.9 },
@@ -581,10 +615,43 @@ export default function StageRunner({ stageId }: { stageId: string }) {
       (ws as any).scrollCenter?.();
     } catch {}
 
-    // Seed with "use dataset" only
-    const ds = ws.newBlock("dataset.select");
-    ds.initSvg();
-    ds.render();
+    const createBlock = (type: string, x: number, y: number) => {
+      const block = ws.newBlock(type);
+      block.initSvg();
+      block.render();
+      block.moveBy(x, y);
+      return block;
+    };
+
+    if (String(stage.id) === "1") {
+      const ds = createBlock("dataset.select", 56, 48);
+      const model = createBlock("m4.model_init", 56, 128);
+      const conv = createBlock("m4.layer_conv2d", 56, 208);
+      const dense = createBlock("m4.layer_dense", 360, 208);
+      const summary = createBlock("m4.model_summary", 360, 288);
+      createBlock("m4.layer_pool", 360, 96);
+
+      ds.nextConnection?.connect(model.previousConnection);
+      model.nextConnection?.connect(conv.previousConnection);
+      dense.nextConnection?.connect(summary.previousConnection);
+    } else if (String(stage.id) === "2") {
+      const ds = createBlock("dataset.select", 56, 48);
+      const model = createBlock("m4.model_init", 56, 128);
+      const dense = createBlock("m4.layer_dense", 56, 208);
+      const conv = createBlock("m4.layer_conv2d", 56, 288);
+      const pool = createBlock("m4.layer_pool", 56, 368);
+      const summary = createBlock("m4.model_summary", 56, 448);
+
+      ds.nextConnection?.connect(model.previousConnection);
+      model.nextConnection?.connect(dense.previousConnection);
+      dense.nextConnection?.connect(conv.previousConnection);
+      conv.nextConnection?.connect(pool.previousConnection);
+      pool.nextConnection?.connect(summary.previousConnection);
+    } else if (String(stage.id) === "3") {
+      createBlock("dataset.select", 56, 48);
+    } else {
+      createBlock("dataset.select", 56, 48);
+    }
 
     // Info events
     const onInfo = (e: any) => {
@@ -675,21 +742,30 @@ function pipelineNextStepHintM4(): string | null {
 
   const types = chain.map((b) => b.type);
 
-  const ORDER: Record<string, string[]> = {
-    "dataset.select": ["m3.set_split_ratio"],
-    "m3.set_split_ratio": ["m3.apply_split"],
-    "m3.apply_split": ["m4.model_init"],
-    "m4.model_init": ["m4.layer_conv2d"],
-    "m4.layer_conv2d": ["m4.layer_pool"],
-    "m4.layer_pool": ["m4.layer_conv2d", "m4.layer_dense"],
-    "m4.layer_dense": ["m4.layer_dense", "m4.model_summary"],
-    "m4.model_summary": ["m4.train_hparams"],
-    "m4.train_hparams": ["m4.train_start"],
-    "m4.train_start": ["m4.eval_test"],
-    "m4.eval_test": ["dataset.sample_image"],
-    "dataset.sample_image": ["m4.predict_sample"],
-    // after m4.predict_sample we don't enforce anything
-  };
+  const ORDER: Record<string, string[]> =
+    isShortArchitectureStage(stage.id)
+      ? {
+          "dataset.select": ["m4.model_init"],
+          "m4.model_init": ["m4.layer_conv2d"],
+          "m4.layer_conv2d": ["m4.layer_pool"],
+          "m4.layer_pool": ["m4.layer_dense"],
+          "m4.layer_dense": ["m4.model_summary"],
+        }
+      : {
+          "dataset.select": ["m3.set_split_ratio"],
+          "m3.set_split_ratio": ["m3.apply_split"],
+          "m3.apply_split": ["m4.model_init"],
+          "m4.model_init": ["m4.layer_conv2d"],
+          "m4.layer_conv2d": ["m4.layer_pool"],
+          "m4.layer_pool": ["m4.layer_conv2d", "m4.layer_dense"],
+          "m4.layer_dense": ["m4.layer_dense", "m4.model_summary"],
+          "m4.model_summary": ["m4.train_hparams"],
+          "m4.train_hparams": ["m4.train_start"],
+          "m4.train_start": ["m4.eval_test"],
+          "m4.eval_test": ["dataset.sample_image"],
+          "dataset.sample_image": ["m4.predict_sample"],
+          // after m4.predict_sample we don't enforce anything
+        };
 
   for (let i = 0; i < types.length - 1; i++) {
     const current = types[i];
@@ -778,18 +854,35 @@ function updateBaymaxFromChecklist(
         `We still need the split steps: ${names}. Place them right after “use dataset”.`,
         "This stage wants a clean split pipeline: use dataset → set split ratio → apply split. At least one of those is still missing from the chain.",
       ],
-      model_build: [
-        `Your model sketch is incomplete. Add the missing model blocks: ${names}.`,
-        "For model building we expect: start new model → conv → pool → dense → model summary.",
-      ],
+      model_build:
+        String(s.id) === "1"
+          ? [
+              `Your partial architecture still needs: ${names}. Look for the missing step between convolution and dense.`,
+              "This level is a short repair mission. The correct flow is: use dataset → start new model → conv → pool → dense → model summary.",
+            ]
+          : String(s.id) === "2"
+            ? [
+                `The architecture is still misarranged. Reorder these blocks correctly: ${names}.`,
+                "This level is about fixing a wrong sequence. The correct short flow is: use dataset → start new model → conv → pool → dense → model summary.",
+              ]
+          : [
+              `Your model sketch is incomplete. Add the missing model blocks: ${names}.`,
+              "For model building we expect: start new model → conv → pool → dense → model summary.",
+            ],
       train: [
         `The training pipeline is missing. You should add the training blocks after the model summary.`,
         "Training needs the training setup and start training blocks connected after the model.",
       ],
-      eval_predict: [
-        `Evaluation/prediction is missing: ${names}. Those should come after training in the chain.`,
-        "Evaluation and prediction blocks should appear at the end: evaluate → get sample image → predict current sample.",
-      ],
+      eval_predict:
+        String(s.id) === "3"
+          ? [
+              `The full workflow is still incomplete. Add or arrange these blocks: ${names}.`,
+              "For this final level, build the whole flow in order: split → model → train → evaluate → predict.",
+            ]
+          : [
+              `Evaluation/prediction is missing: ${names}. Those should come after training in the chain.`,
+              "Evaluation and prediction blocks should appear at the end: evaluate → get sample image → predict current sample.",
+            ],
     };
 
     const stageLines = linesByStage[s.type] || [
@@ -812,18 +905,35 @@ function updateBaymaxFromChecklist(
         "Nice, you’ve built a proper split pipeline. Submit & Run will divide the dataset into train and test sets.",
         "Split chain looks perfect: dataset → set split ratio → apply split. You’re ready to run it.",
       ],
-      model_build: [
-        "Great, your model-building pipeline is in the right order. Submit & Run will build the model and show the summary.",
-        "Model sketch complete: conv, pool, dense, summary — all wired correctly. Time to build.",
-      ],
+      model_build:
+        String(s.id) === "1"
+          ? [
+              "Nice work. The missing pooling layer is in place and the short architecture now flows correctly.",
+              "This partial network is complete now: conv, pool, dense, and summary are all in the right order. You can build it now.",
+            ]
+          : String(s.id) === "2"
+            ? [
+                "Nice repair. The broken architecture is now back in a correct learning order.",
+                "You fixed the sequence well: convolution comes first, pooling follows, and dense comes after feature extraction.",
+              ]
+          : [
+              "Great, your model-building pipeline is in the right order. Submit & Run will build the model and show the summary.",
+              "Model sketch complete: conv, pool, dense, summary — all wired correctly. Time to build.",
+            ],
       train: [
         "Your training pipeline is ready: model, training setup, and start training are all in sequence.",
         "Training story checks out. Submit & Run will start training with your chosen hyperparameters.",
       ],
-      eval_predict: [
-        "Evaluation and prediction blocks are in the right order. Submit & Run to evaluate on the test set and try a prediction.",
-        "End-to-end evaluation pipeline looks good: evaluate → get sample image → predict current sample.",
-      ],
+      eval_predict:
+        String(s.id) === "3"
+          ? [
+              "Excellent. You built the full pipeline: split, architecture, training, evaluation, and prediction are all in the right order.",
+              "This is the complete neural-network workflow. Neuro can now follow the whole story from dataset split to final sample prediction.",
+            ]
+          : [
+              "Evaluation and prediction blocks are in the right order. Submit & Run to evaluate on the test set and try a prediction.",
+              "End-to-end evaluation pipeline looks good: evaluate → get sample image → predict current sample.",
+            ],
     };
 
     const finalLines =
@@ -913,20 +1023,37 @@ function updateBaymaxFromChecklist(
           eval_predict: "Stage Complete – Evaluation and prediction",
         };
 
-        setSubmitTitle(titleByType[stage.type] || "Stage Complete");
-        setSubmitLines(["✓ All required blocks ran successfully for this stage."]);
+        if (String(stage.id) === "2") {
+          setSubmitTitle("Congratulations, you passed all challenges correctly!");
+          setSubmitLines([
+            "✓ Challenge 2 is complete.",
+            "✓ The architecture is fixed and ordered correctly.",
+            "There are no more Module 3 challenge stages after this.",
+          ]);
+        } else {
+          setSubmitTitle(titleByType[stage.type] || "Stage Complete");
+          setSubmitLines(["✓ All required blocks ran successfully for this stage."]);
+        }
         setLogs((prev) => [...prev, ...newLogs]);
 
-        const successLines = [
-          "That went smoothly. Your backend calls worked, and this stage is complete.",
-          "Nice work. The pipeline for this stage ran without errors. You can move on when you’re ready.",
-          "Everything this stage needed is now in place and executed. Feel free to inspect the logs or jump to the next mission.",
-        ];
-        setBaymaxState(
-          pickLine(successLines, String(stage.id) + "-success"),
-          "success",
-          false
-        );
+        if (String(stage.id) === "2") {
+          setBaymaxState(
+            "Congratulations, you passed all challenges correctly. There are no more stages after this.",
+            "success",
+            false
+          );
+        } else {
+          const successLines = [
+            "That went smoothly. Your backend calls worked, and this stage is complete.",
+            "Nice work. The pipeline for this stage ran without errors. You can move on when you’re ready.",
+            "Everything this stage needed is now in place and executed. Feel free to inspect the logs or jump to the next mission.",
+          ];
+          setBaymaxState(
+            pickLine(successLines, String(stage.id) + "-success"),
+            "success",
+            false
+          );
+        }
       } else {
         setSubmitSuccess(false);
         setCanGoNext(false);
@@ -1035,6 +1162,29 @@ function updateBaymaxFromChecklist(
     if (!spec) {
       issues.push(
         "I couldn’t find a model_init block with layers under it in the main chain. Add a model_init and chain conv/pool/dense blocks beneath it."
+      );
+      return;
+    }
+
+    const counts = countLayerTypes(ws);
+    const minConv = stage.minConvLayers ?? 0;
+    const minPool = stage.minPoolLayers ?? 0;
+    const minDense = stage.minDenseLayers ?? 0;
+    const countIssues: string[] = [];
+
+    if (counts.conv < minConv) {
+      countIssues.push(`add at least ${minConv} convolution layers`);
+    }
+    if (counts.pool < minPool) {
+      countIssues.push(`add at least ${minPool} pooling layers`);
+    }
+    if (counts.dense < minDense) {
+      countIssues.push(`add at least ${minDense} dense layers`);
+    }
+
+    if (countIssues.length > 0) {
+      issues.push(
+        `This level needs a fuller architecture: ${countIssues.join(", ")}.`
       );
       return;
     }
@@ -1237,7 +1387,7 @@ function updateBaymaxFromChecklist(
   /* ---------- Navigation helpers ---------- */
 
   function goModuleHome() {
-    router.push("/module4");
+    router.push(effectiveModuleContext === "module2" ? "/module2" : "/module3");
   }
 
   function goHome() {
@@ -1246,9 +1396,9 @@ function updateBaymaxFromChecklist(
 
   function goNext() {
     if (nextStage) {
-      router.push(`/module4/${nextStage.id}`);
+      router.push(`/module3/${nextStage.id}`);
     } else {
-      router.push("/module4");
+      router.push("/module3");
     }
   }
 
@@ -1259,34 +1409,42 @@ function updateBaymaxFromChecklist(
     const done = checkItems.filter((i) => i.state === "ok").length;
     return { total, done };
   }, [stage, checkItems]);
+  const finalButtonLabel = String(stage?.id) === "3" ? "Next Module" : "Finish Module";
+  const moduleLabel = effectiveModuleContext === "module2" ? "Module 2" : "Module 3";
 
   /* ---------- UI ---------- */
 
   if (!stage) return <div className="p-6 text-red-600">Stage not found.</div>;
 
   return (
-    <div className="h-screen w-screen bg-[#E3E7F5] overflow-hidden">
+    <div className="relative h-screen w-screen overflow-hidden animated-bg text-slate-100">
+      <div className="pointer-events-none absolute inset-0 neural-grid opacity-70" />
+      <div className="pointer-events-none absolute inset-0 neural-connections opacity-55" />
+      <div className="pointer-events-none absolute left-[9%] top-24 h-40 w-40 rounded-full bg-cyan-400/18 blur-3xl" />
+      <div className="pointer-events-none absolute right-[12%] top-36 h-48 w-48 rounded-full bg-indigo-500/16 blur-3xl" />
+      <div className="pointer-events-none absolute bottom-10 left-1/3 h-52 w-52 rounded-full bg-fuchsia-500/12 blur-3xl" />
+
       {/* Top nav */}
-      <header className="fixed top-0 left-0 right-0 z-20 backdrop-blur-xl bg-white/70 border-b border-white/60 shadow-sm">
+      <header className="fixed top-0 left-0 right-0 z-20 border-b border-cyan-400/15 bg-slate-950/45 backdrop-blur-xl shadow-[0_12px_40px_rgba(2,6,23,0.45)]">
         <div className="max-w-[1400px] mx-auto px-5 h-16 flex items-center justify-between">
           <div className="flex items-baseline gap-2">
-            <span className="text-lg font-semibold text-slate-900">VisionBlocks</span>
-            <span className="text-xs text-slate-500">
-              Module 4 · Model building & training · {stage.title}
+            <span className="text-lg font-semibold text-slate-100">TeamBlock AI</span>
+            <span className="text-xs text-slate-400">
+              {moduleLabel} · Neural network architecture · {stage.title}
             </span>
           </div>
           <div className="flex items-center gap-3">
             <button
               onClick={goHome}
-              className="px-3 py-1.5 rounded-full border border-slate-300 bg-white/80 text-xs font-medium text-slate-700 hover:border-sky-400 hover:text-sky-600 hover:shadow-[0_0_0_1px_rgba(56,189,248,0.45)] transition"
+              className="px-3 py-1.5 rounded-full border border-cyan-400/20 bg-slate-900/70 text-xs font-medium text-slate-200 transition hover:border-cyan-300/40 hover:text-cyan-200"
             >
               Home
             </button>
             <button
               onClick={goModuleHome}
-              className="px-3 py-1.5 rounded-full border border-slate-300 bg-white/80 text-xs font-medium text-slate-700 hover:border-sky-400 hover:text-sky-600 hover:shadow-[0_0_0_1px_rgba(56,189,248,0.45)] transition"
+              className="px-3 py-1.5 rounded-full bg-cyan-400 text-xs font-semibold text-slate-950 shadow-[0_0_20px_rgba(34,211,238,0.35)] transition hover:bg-cyan-300"
             >
-              Module 4
+              {moduleLabel}
             </button>
             <button
               onClick={() => {
@@ -1313,18 +1471,18 @@ function updateBaymaxFromChecklist(
               className={`px-4 py-1.5 rounded-full border text-sm font-medium transition
                 ${
                   canGoNext
-                    ? "border-sky-400 bg-white/85 text-sky-700 hover:bg-sky-50 hover:shadow-[0_0_0_1px_rgba(56,189,248,0.55)]"
-                    : "border-slate-300 bg-white/60 text-slate-400 cursor-not-allowed"
+                    ? "border-cyan-400/35 bg-slate-900/75 text-cyan-200 hover:border-cyan-300/55 hover:text-cyan-100"
+                    : "border-slate-700 bg-slate-900/55 text-slate-500 cursor-not-allowed"
                 }`}
               title={
                 canGoNext
                   ? nextStage
                     ? `Go to Stage ${nextStage.id}: ${nextStage.title}`
-                    : "Finish Module"
+                    : finalButtonLabel
                   : "Complete this stage to unlock the next one"
               }
             >
-              {nextStage ? "Next Stage" : "Finish Module"}
+              {nextStage ? "Next Stage" : finalButtonLabel}
             </button>
           </div>
         </div>
@@ -1336,19 +1494,19 @@ function updateBaymaxFromChecklist(
           className="max-w-[1400px] mx-auto px-4 h-[calc(100vh-5rem)] grid gap-4"
           style={{ gridTemplateColumns: `minmax(0, 1.9fr) minmax(0, 1.2fr)` }}
         >
-          <div className="h-full min-h-0 rounded-3xl bg-white shadow-[0_22px_60px_rgba(15,23,42,0.25)] border border-white/70 overflow-hidden">
+          <div className="h-full min-h-0 rounded-3xl border border-cyan-400/15 bg-[linear-gradient(180deg,rgba(15,23,42,0.86)_0%,rgba(10,18,36,0.92)_100%)] shadow-[0_22px_60px_rgba(2,6,23,0.42)] overflow-hidden">
             <div ref={blocklyDivRef} className="w-full h-full min-h-0" />
           </div>
 
-          <div className="h-full min-h-0 rounded-3xl border border-white/80 bg-gradient-to-b from-white/90 to-[#E0E5F4] shadow-[0_18px_45px_rgba(15,23,42,0.22)] flex flex-col">
+          <div className="h-full min-h-0 rounded-3xl border border-cyan-400/15 bg-[linear-gradient(180deg,rgba(15,23,42,0.86)_0%,rgba(10,18,36,0.94)_100%)] shadow-[0_18px_45px_rgba(2,6,23,0.42)] flex flex-col">
             <div className="flex flex-col min-h-0 px-4 py-4 gap-4">
               <div className="flex items-center justify-between mb-1">
                 <div
                   className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold border shadow-sm transition-colors
                   ${
                     stageProgress.done >= stageProgress.total && stageProgress.total > 0
-                      ? "bg-emerald-100 border-emerald-400 text-emerald-700"
-                      : "bg-amber-50 border-amber-300 text-amber-700"
+                      ? "bg-emerald-400/10 border-emerald-400/30 text-emerald-200"
+                      : "bg-amber-400/10 border-amber-400/30 text-amber-200"
                   }`}
                 >
                   <span>Stage blocks:</span>
@@ -1366,7 +1524,7 @@ function updateBaymaxFromChecklist(
                       setInfoOpen(true);
                     }
                   }}
-                  className="h-8 w-8 rounded-full flex items-center justify-center border border-slate-200 text-sm text-slate-700 bg-white/80 hover:bg-slate-50 transition"
+                  className="h-8 w-8 rounded-full flex items-center justify-center border border-cyan-400/15 bg-slate-900/75 text-sm text-slate-200 transition hover:border-cyan-300/30 hover:text-cyan-200"
                   title="What does this stage teach?"
                 >
                   ?
@@ -1386,12 +1544,160 @@ function updateBaymaxFromChecklist(
                 />
               </div>
 
+              {String(stage.id) === "1" && (
+                <div className="shrink-0 rounded-3xl border border-cyan-400/15 bg-slate-950/55 px-4 py-4 shadow-[0_16px_40px_rgba(2,6,23,0.28)]">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-[0.2em] text-cyan-300">
+                        Missing Layer Challenge
+                      </p>
+                      <p className="mt-1 text-sm text-slate-300">
+                        Complete the small architecture by placing the missing layer between convolution and dense.
+                      </p>
+                    </div>
+                    <div className="rounded-full border border-amber-400/35 bg-amber-400/10 px-3 py-1 text-xs font-semibold text-amber-200">
+                      Missing: Pooling
+                    </div>
+                  </div>
+
+                  <div className="mt-4 flex flex-wrap items-center gap-2 text-xs font-semibold text-slate-200">
+                    <span className="rounded-2xl border border-cyan-400/15 bg-slate-900/80 px-3 py-2">
+                      Input
+                    </span>
+                    <span className="text-slate-400">→</span>
+                    <span className="rounded-2xl border border-indigo-400/20 bg-indigo-400/10 px-3 py-2 text-indigo-200">
+                      Conv
+                    </span>
+                    <span className="text-slate-400">→</span>
+                    <span className="rounded-2xl border border-dashed border-amber-400/45 bg-amber-400/10 px-3 py-2 text-amber-200">
+                      ?
+                    </span>
+                    <span className="text-slate-400">→</span>
+                    <span className="rounded-2xl border border-indigo-400/20 bg-indigo-400/10 px-3 py-2 text-indigo-200">
+                      Dense
+                    </span>
+                    <span className="text-slate-400">→</span>
+                    <span className="rounded-2xl border border-cyan-400/15 bg-slate-900/80 px-3 py-2">
+                      Output
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {String(stage.id) === "2" && (
+                <div className="shrink-0 rounded-3xl border border-cyan-400/15 bg-slate-950/55 px-4 py-4 shadow-[0_16px_40px_rgba(2,6,23,0.28)]">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-[0.2em] text-fuchsia-300">
+                        Broken Architecture Challenge
+                      </p>
+                      <p className="mt-1 text-sm text-slate-300">
+                        This short network has the right blocks but the wrong order. Rearrange it so the model logic makes sense.
+                      </p>
+                    </div>
+                    <div className="rounded-full border border-fuchsia-400/35 bg-fuchsia-400/10 px-3 py-1 text-xs font-semibold text-fuchsia-200">
+                      Fix the sequence
+                    </div>
+                  </div>
+
+                  <div className="mt-4 flex flex-wrap items-center gap-2 text-xs font-semibold text-slate-200">
+                    <span className="rounded-2xl border border-cyan-400/15 bg-slate-900/80 px-3 py-2">
+                      Input
+                    </span>
+                    <span className="text-slate-400">→</span>
+                    <span className="rounded-2xl border border-fuchsia-400/20 bg-fuchsia-400/10 px-3 py-2 text-fuchsia-200">
+                      Dense
+                    </span>
+                    <span className="text-slate-400">→</span>
+                    <span className="rounded-2xl border border-indigo-400/20 bg-indigo-400/10 px-3 py-2 text-indigo-200">
+                      Conv
+                    </span>
+                    <span className="text-slate-400">→</span>
+                    <span className="rounded-2xl border border-cyan-400/20 bg-cyan-400/10 px-3 py-2 text-cyan-200">
+                      Pool
+                    </span>
+                    <span className="text-slate-400">→</span>
+                    <span className="rounded-2xl border border-cyan-400/15 bg-slate-900/80 px-3 py-2">
+                      Output
+                    </span>
+                  </div>
+
+                  <p className="mt-3 text-xs text-slate-400">
+                    Hint: feature extraction should happen before the dense decision layer.
+                  </p>
+                </div>
+              )}
+
+              {String(stage.id) === "3" && (
+                <div className="shrink-0 rounded-3xl border border-cyan-400/15 bg-slate-950/55 px-4 py-4 shadow-[0_16px_40px_rgba(2,6,23,0.28)]">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-[0.2em] text-cyan-300">
+                        Full Workflow Challenge
+                      </p>
+                      <p className="mt-1 text-sm text-slate-300">
+                        Build the complete neural-network workflow from data split to final sample prediction.
+                      </p>
+                    </div>
+                    <div className="rounded-full border border-cyan-400/35 bg-cyan-400/10 px-3 py-1 text-xs font-semibold text-cyan-200">
+                      End-to-end flow
+                    </div>
+                  </div>
+
+                  <div className="mt-4 flex flex-wrap items-center gap-2 text-xs font-semibold text-slate-200">
+                    <span className="rounded-2xl border border-cyan-400/15 bg-slate-900/80 px-3 py-2">
+                      Split
+                    </span>
+                    <span className="text-slate-400">→</span>
+                    <span className="rounded-2xl border border-indigo-400/20 bg-indigo-400/10 px-3 py-2 text-indigo-200">
+                      Conv
+                    </span>
+                    <span className="text-slate-400">→</span>
+                    <span className="rounded-2xl border border-cyan-400/20 bg-cyan-400/10 px-3 py-2 text-cyan-200">
+                      Pool
+                    </span>
+                    <span className="text-slate-400">→</span>
+                    <span className="rounded-2xl border border-indigo-400/20 bg-indigo-400/10 px-3 py-2 text-indigo-200">
+                      Conv
+                    </span>
+                    <span className="text-slate-400">→</span>
+                    <span className="rounded-2xl border border-cyan-400/20 bg-cyan-400/10 px-3 py-2 text-cyan-200">
+                      Pool
+                    </span>
+                    <span className="text-slate-400">→</span>
+                    <span className="rounded-2xl border border-fuchsia-400/20 bg-fuchsia-400/10 px-3 py-2 text-fuchsia-200">
+                      Dense
+                    </span>
+                    <span className="text-slate-400">→</span>
+                    <span className="rounded-2xl border border-fuchsia-400/20 bg-fuchsia-400/10 px-3 py-2 text-fuchsia-200">
+                      Dense
+                    </span>
+                    <span className="text-slate-400">→</span>
+                    <span className="rounded-2xl border border-emerald-400/20 bg-emerald-400/10 px-3 py-2 text-emerald-200">
+                      Train
+                    </span>
+                    <span className="text-slate-400">→</span>
+                    <span className="rounded-2xl border border-amber-400/20 bg-amber-400/10 px-3 py-2 text-amber-200">
+                      Evaluate
+                    </span>
+                    <span className="text-slate-400">→</span>
+                    <span className="rounded-2xl border border-cyan-400/15 bg-slate-900/80 px-3 py-2">
+                      Predict
+                    </span>
+                  </div>
+
+                  <p className="mt-3 text-xs text-slate-400">
+                    Target for this level: include split, at least 2 convolution layers, 2 pooling layers, 2 dense layers, then training, evaluation, and prediction.
+                  </p>
+                </div>
+              )}
+
               <div className="flex-1 min-h-0">
-                <OutputPanel logs={logs} onClear={() => setLogs([])} dark={false} />
+                <OutputPanel logs={logs} onClear={() => setLogs([])} dark />
               </div>
 
               <div className="hidden">
-                <MissionChecklistStage items={checkItems} dark={false} />
+                <MissionChecklistStage items={checkItems} dark />
               </div>
             </div>
           </div>
@@ -1402,18 +1708,63 @@ function updateBaymaxFromChecklist(
         open={infoOpen}
         title={infoTitle}
         text={infoText}
-        dark={false}
+        dark
         onClose={() => setInfoOpen(false)}
       />
 
       <SubmissionModal
         open={submitOpen}
         onClose={() => setSubmitOpen(false)}
-        dark={false}
+        dark
         title={submitTitle}
         lines={submitLines}
         success={submitSuccess}
       />
+
+      <style jsx global>{`
+        .animated-bg {
+          background:
+            radial-gradient(circle at 18% 20%, rgba(34, 211, 238, 0.18), transparent 32%),
+            radial-gradient(circle at 80% 18%, rgba(129, 140, 248, 0.2), transparent 28%),
+            radial-gradient(circle at 58% 78%, rgba(217, 70, 239, 0.14), transparent 34%),
+            linear-gradient(160deg, #020617 0%, #08111f 42%, #0f172a 100%);
+          background-size: 200% 200%;
+          animation: hueShift 18s ease-in-out infinite alternate;
+        }
+
+        .neural-grid {
+          background-image:
+            linear-gradient(rgba(56, 189, 248, 0.08) 1px, transparent 1px),
+            linear-gradient(90deg, rgba(56, 189, 248, 0.08) 1px, transparent 1px);
+          background-size: 72px 72px;
+          mask-image: radial-gradient(circle at center, black 55%, transparent 100%);
+        }
+
+        .neural-connections {
+          background-image:
+            radial-gradient(circle at 15% 20%, rgba(103, 232, 249, 0.85) 0 2px, transparent 3px),
+            radial-gradient(circle at 35% 42%, rgba(165, 180, 252, 0.75) 0 2px, transparent 3px),
+            radial-gradient(circle at 62% 28%, rgba(103, 232, 249, 0.8) 0 2px, transparent 3px),
+            radial-gradient(circle at 78% 54%, rgba(217, 70, 239, 0.75) 0 2px, transparent 3px),
+            radial-gradient(circle at 48% 70%, rgba(103, 232, 249, 0.65) 0 2px, transparent 3px),
+            linear-gradient(115deg, transparent 24%, rgba(56, 189, 248, 0.12) 25%, transparent 26%),
+            linear-gradient(145deg, transparent 48%, rgba(129, 140, 248, 0.12) 49%, transparent 50%),
+            linear-gradient(90deg, transparent 62%, rgba(217, 70, 239, 0.1) 63%, transparent 64%);
+          mix-blend-mode: screen;
+        }
+
+        @keyframes hueShift {
+          0% {
+            background-position: 0% 30%;
+          }
+          50% {
+            background-position: 50% 70%;
+          }
+          100% {
+            background-position: 100% 40%;
+          }
+        }
+      `}</style>
     </div>
   );
 }

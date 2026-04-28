@@ -11,6 +11,10 @@ export type OpSpec =
       keep?: "TRUE" | "FALSE";
     }
   | { type: "pad"; w: number; h: number; mode?: "constant" | "edge" | "reflect" }
+  | { type: "brightness"; b?: number }
+  | { type: "contrast"; c?: number }
+  | { type: "blur"; blur?: number }
+  | { type: "sharpen"; sharp?: number }
   | { type: "brightness_contrast"; b?: number; c?: number }
   | { type: "blur_sharpen"; blur?: number; sharp?: number }
   | { type: "normalize"; mode?: "zero_one" | "minus_one_one" | "zscore" }
@@ -46,78 +50,62 @@ export type StageConfig =
 // ---------- Stages (new structure) ----------
 
 export const module2Stages: StageConfig[] = [
-  // STAGE 1 – Grayscale (unchanged)
+  // STAGE 1 – Combined grayscale + clarity cleanup
   {
     id: 1,
-    title: "Stage 1: Grayscale",
+    title: "Stage 1: Grayscale, Brightness, Contrast, Blur & Sharpen",
     type: "pipeline",
     intro: [
-      "Convert the image to grayscale to focus on shapes and brightness, not color.",
-      "This is useful when color does not help the model and only adds noise.",
+      "Convert the image to grayscale to focus on structure instead of color.",
+      "Then improve visibility with brightness, contrast, blur, and sharpen adjustments in the same stage.",
     ],
     help: {
-      title: "What is Grayscale?",
+      title: "Why combine grayscale with clarity cleanup?",
       text: `
-    A grayscale image removes all colors and keeps only brightness (how light or dark each pixel is).
-    Why would we do that?
+    In many image tasks, the model does not need color first. It needs a clean, readable version of the object.
 
-    • Many tasks rely on shape, outline, or texture—not color.
-    • Removing color makes the model focus on structure instead of distractions.
-    • It also reduces the input size, making everything faster.
+    • Grayscale removes color so the model can focus on shape, outline, and texture.
+    • Brightness and contrast make important regions easier to see.
+    • Blur can gently reduce noise.
+    • Sharpen can make edges and structure stand out more clearly.
 
-    Think of it like drawing with a pencil before painting, to get the structure right first.
+    Think of this stage as first turning the picture into a clean sketch, then adjusting that sketch so the details are easier to read.
     `.trim(),
     },
-    requiredBlocks: ["m2.to_grayscale"],
-    expectedOrder: ["m2.to_grayscale"],
-    targetOps: [{ type: "to_grayscale" }],
-  },
-
-  // STAGE 2 – Brightness, Contrast, Blur & Sharpen
-  {
-    id: 2,
-    title: "Stage 2: Brightness, Contrast, Blur & Sharpen",
-    type: "pipeline",
-    intro: [
-      "Gently adjust brightness and contrast to make details clearer.",
-      "Use a small sharpen value to make edges pop, or a tiny blur to smooth noise.",
+    requiredBlocks: [
+      "m2.to_grayscale",
+      "m2.brightness",
+      "m2.contrast",
+      "m2.blur",
+      "m2.sharpen",
     ],
-    help: {
-      title: "Why Adjust Brightness, Contrast, and Sharpness?",
-      text: `
-    Real photos often have problems: dark areas, bright lamps, blurry edges, or random noise.
-    These small fixes help the model see the important parts more clearly.
-
-    • Brightness: makes the whole image lighter or darker.
-    • Contrast: increases the difference between light and dark areas.
-    • Sharpen: makes edges and details easier to see.
-    • Blur: gently smooths noisy or grainy areas.
-
-    The goal is not to dramatically change the image, but to make it clean and easy to understand,
-    just like wiping dust off a camera lens before taking a picture.
-    `.trim(),
-    },
-    // We build on Stage 1, then add brightness/contrast + blur/sharpen
-    requiredBlocks: ["m2.to_grayscale", "m2.brightness_contrast", "m2.blur_sharpen"],
-    expectedOrder: ["m2.to_grayscale", "m2.brightness_contrast", "m2.blur_sharpen"],
+    expectedOrder: [
+      "m2.to_grayscale",
+      "m2.brightness",
+      "m2.contrast",
+      "m2.blur",
+      "m2.sharpen",
+    ],
     targetOps: [
       { type: "to_grayscale" },
-      { type: "brightness_contrast", b: 10, c: 10 },
-      { type: "blur_sharpen", blur: 0, sharp: 1.0 },
+      { type: "brightness", b: 10 },
+      { type: "contrast", c: 10 },
+      { type: "blur", blur: 0 },
+      { type: "sharpen", sharp: 1.0 },
     ],
   },
 
-  // STAGE 3 – Resize & Pad
+  // STAGE 2 – Resize, Pad, and Normalize
   {
-    id: 3,
-    title: "Stage 3: Resize & Pad",
+    id: 2,
+    title: "Stage 2: Resize, Pad, and Normalize",
     type: "pipeline",
     intro: [
       "Resize images so they share a consistent size while keeping aspect ratio.",
-      "Then pad to a clean 150×150 square so every sample fits the same frame.",
+      "Then pad them into a clean 150×150 square and normalize pixel values for stable training.",
     ],
     help: {
-      title: "Why Resize and Pad Images?",
+      title: "Why resize, pad, and normalize together?",
       text: `
     Neural networks expect every image to be the same size, but real datasets come in all shapes:
     wide, tall, small, big, or anything in between.
@@ -125,92 +113,50 @@ export const module2Stages: StageConfig[] = [
     • Resize: shrinks or expands the image so its biggest side fits the target size.
       (We keep the original shape so things don’t look stretched or squished.)
     • Pad: adds blank space around the image so it becomes a perfect square like 150×150.
+    • Normalize: rescales pixel values into a smaller, stable range so training behaves more smoothly.
 
-    Imagine placing many different photos into identical picture frames.  
-    Resizing makes them fit inside; padding fills the leftover space so the frame stays neat.
+    Imagine placing many different photos into identical picture frames, then adjusting the measurement scale so every frame is interpreted consistently.
     `.trim(),
     },
-    // Build on Stage 2, then add resize + pad
+    // Build on Stage 1, then add resize + pad + normalize
     requiredBlocks: [
       "m2.to_grayscale",
-      "m2.brightness_contrast",
-      "m2.blur_sharpen",
+      "m2.brightness",
+      "m2.contrast",
+      "m2.blur",
+      "m2.sharpen",
       "m2.resize",
       "m2.pad",
+      "m2.normalize",
     ],
     expectedOrder: [
       "m2.to_grayscale",
-      "m2.brightness_contrast",
-      "m2.blur_sharpen",
+      "m2.brightness",
+      "m2.contrast",
+      "m2.blur",
+      "m2.sharpen",
       "m2.resize",
       "m2.pad",
+      "m2.normalize",
     ],
     targetOps: [
       { type: "to_grayscale" },
-      { type: "brightness_contrast", b: 10, c: 10 },
-      { type: "blur_sharpen", blur: 0, sharp: 1.0 },
+      { type: "brightness", b: 10 },
+      { type: "contrast", c: 10 },
+      { type: "blur", blur: 0 },
+      { type: "sharpen", sharp: 1.0 },
       // then resize towards 150 while keeping aspect ratio
       { type: "resize", mode: "size", w: 150, h: 256, keep: "TRUE" },
       // and pad to exactly 150×150
-      { type: "pad", w: 150, h: 150, mode: "constant" },
-    ],
-  },
-
-  // STAGE 4 – Normalize
-  {
-    id: 4,
-    title: "Stage 4: Normalize",
-    type: "pipeline",
-    intro: [
-      "Normalize pixel values into a small, consistent range such as 0–1.",
-      "This helps training stay stable and prevents large raw values from causing trouble.",
-    ],
-    help: {
-      title: "Why Normalize Pixel Values?",
-      text: `
-    Raw pixel values go from 0 to 255.  
-    Feeding these big numbers into a model can make learning uneven or unstable.
-
-    Normalization rescales every pixel into a small, predictable range like 0–1. This helps because:
-
-    • All images become comparable to each other.
-    • The model learns more smoothly and consistently.
-    • Training becomes faster and avoids “wild jumps”.
-
-    It’s like converting all exam scores to a 0–1 scale before averaging them, everything becomes fair and stable.
-    `.trim(),
-    },
-    // Build on Stage 3, then add normalization at the end
-    requiredBlocks: [
-      "m2.to_grayscale",
-      "m2.brightness_contrast",
-      "m2.blur_sharpen",
-      "m2.resize",
-      "m2.pad",
-      "m2.normalize",
-    ],
-    expectedOrder: [
-      "m2.to_grayscale",
-      "m2.brightness_contrast",
-      "m2.blur_sharpen",
-      "m2.resize",
-      "m2.pad",
-      "m2.normalize",
-    ],
-    targetOps: [
-      { type: "to_grayscale" },
-      { type: "brightness_contrast", b: 10, c: 10 },
-      { type: "blur_sharpen", blur: 0, sharp: 1.0 },
-      { type: "resize", mode: "size", w: 150, h: 256, keep: "TRUE" },
       { type: "pad", w: 150, h: 150, mode: "constant" },
       { type: "normalize", mode: "zero_one" },
     ],
   },
 
-  // STAGE 5 – Loop & Export (same logic as old Stage 7, just new id and order)
+  // STAGE 3 – Loop & Export
   {
-    id: 5,
-    title: "Stage 5: Loop & Export",
+    id: 3,
+    title: "Stage 3: Loop & Export",
     type: "loop_export",
     intro: [
       "Put your whole preprocessing pipeline inside the loop block.",
@@ -231,16 +177,20 @@ export const module2Stages: StageConfig[] = [
     },
     requiredBlocksWithinLoop: [
       "m2.to_grayscale",
-      "m2.brightness_contrast",
-      "m2.blur_sharpen",
+      "m2.brightness",
+      "m2.contrast",
+      "m2.blur",
+      "m2.sharpen",
       "m2.resize",
       "m2.pad",
       "m2.normalize",
     ],
     expectedOrderWithinLoop: [
       "m2.to_grayscale",
-      "m2.brightness_contrast",
-      "m2.blur_sharpen",
+      "m2.brightness",
+      "m2.contrast",
+      "m2.blur",
+      "m2.sharpen",
       "m2.resize",
       "m2.pad",
       "m2.normalize",
@@ -277,5 +227,66 @@ export const module2Stages: StageConfig[] = [
     requiredBlocks: ["m2.edges"],
     expectedOrder: ["m2.edges"],
     targetOps: [{ type: "edges", method: "canny", threshold: 100, overlay: false }],
+  },
+
+  // HIDDEN CHALLENGE – Missing preprocessing step
+  {
+    id: "challenge-preprocess",
+    title: "Challenge: Complete the Missing Preprocessing Step",
+    type: "pipeline",
+    intro: [
+      "This challenge tests whether you can spot the missing step in a nearly complete preprocessing pipeline.",
+      "Most of the pipeline is already arranged. Your job is to add the final missing preprocessing block in the correct place.",
+    ],
+    help: {
+      title: "What is missing from this preprocessing pipeline?",
+      text: `
+    This challenge gives you a preprocessing chain that is almost complete.
+
+    The flow already includes:
+    • grayscale
+    • brightness
+    • contrast
+    • blur
+    • sharpen
+    • resize
+    • pad
+
+    One important step is still missing at the end: normalization.
+
+    Your task is to recognize that the image has already been cleaned and framed,
+    then add the normalize block after pad so the pipeline becomes training-ready.
+    `.trim(),
+    },
+    requiredBlocks: [
+      "m2.to_grayscale",
+      "m2.brightness",
+      "m2.contrast",
+      "m2.blur",
+      "m2.sharpen",
+      "m2.resize",
+      "m2.pad",
+      "m2.normalize",
+    ],
+    expectedOrder: [
+      "m2.to_grayscale",
+      "m2.brightness",
+      "m2.contrast",
+      "m2.blur",
+      "m2.sharpen",
+      "m2.resize",
+      "m2.pad",
+      "m2.normalize",
+    ],
+    targetOps: [
+      { type: "to_grayscale" },
+      { type: "brightness", b: 10 },
+      { type: "contrast", c: 10 },
+      { type: "blur", blur: 0 },
+      { type: "sharpen", sharp: 1.0 },
+      { type: "resize", mode: "size", w: 150, h: 256, keep: "TRUE" },
+      { type: "pad", w: 150, h: 150, mode: "constant" },
+      { type: "normalize", mode: "zero_one" },
+    ],
   },
 ];

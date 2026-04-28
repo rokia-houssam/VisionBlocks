@@ -1,1279 +1,553 @@
 "use client";
 
-import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
-import type { WorkspaceSvg, Block as BlocklyBlock } from "blockly";
-import { Blockly, setDatasetOptions } from "@/lib/blockly";
-import { DarkTheme, LightTheme } from "@/lib/blockly/theme";
-import { toolboxJson } from "@/components/Toolbox";
-
-import OutputPanel, { type LogItem } from "@/components/OutputPanel";
-import BaymaxPanel from "@/components/BaymaxPanel";
-import InfoModal from "@/components/InfoModal";
-import SubmissionModal from "@/components/SubmissionModal";
-import MissionChecklistStage, {
-  type StageChecklistItem,
-  type Tri,
-} from "@/components/MissionChecklistStage";
-
-const API_BASE = "http://localhost:8000";
-
-/* ----------------- API types ----------------- */
-type DatasetInfo = {
-  key: string;
-  name: string;
-  description?: string | null;
-  image_shape?: [number | null, number | null, number | null] | null;
-  num_classes: number;
-  classes: string[];
-  approx_count: Record<string, number>;
-  version?: string;
-};
-
-type DatasetListItem = {
-  key: string;
-  name: string;
-};
-
-type DatasetListResponse = {
-  items: DatasetListItem[];
-};
-
-type SampleResponse = {
-  dataset_key: string;
-  index_used: number;
-  label: string;
-  image_data_url: string;
-  path: string;
-};
-
-type SplitResp = { r_data_url: string; g_data_url: string; b_data_url: string };
-type GrayResp = { image_data_url: string };
-
-/* ----------------- HTTP helper ----------------- */
-async function fetchJSON<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, init);
-  if (!res.ok) throw new Error(await res.text());
-  return res.json();
-}
-
-/* ----------------- Chain helpers ----------------- */
-function getTopChains(ws: WorkspaceSvg): BlocklyBlock[][] {
-  const tops = ws.getTopBlocks(true) as BlocklyBlock[];
-  const chains: BlocklyBlock[][] = [];
-  for (const top of tops) {
-    const chain: BlocklyBlock[] = [];
-    for (let b: BlocklyBlock | null = top; b; b = b.getNextBlock()) chain.push(b);
-    chains.push(chain);
-  }
-  return chains;
-}
-const hasType = (chain: BlocklyBlock[], type: string) =>
-  chain.some((b) => b.type === type);
-const indexOfType = (chain: BlocklyBlock[], type: string) =>
-  chain.findIndex((b) => b.type === type);
-const isAfter = (chain: BlocklyBlock[], beforeType: string, targetType: string) => {
-  const a = indexOfType(chain, beforeType);
-  const b = indexOfType(chain, targetType);
-  return a !== -1 && b !== -1 && b > a;
-};
-
-type BaymaxMood = "neutral" | "hint" | "warning" | "success" | "error";
-
-type CardPos = { top: number; left: number } | null;
-
-// Mission-critical block types (for glow + counter)
-const REQUIRED_MISSION_KEYS = [
-  "dataset.select",
-  "dataset.info",
-  "dataset.class_counts",
-  "dataset.class_distribution_preview",
-  "dataset.sample_image",
-  "image.channels_split",
-];
-
-// Which blocks glow in the toolbox (same as required for stage)
-const REQUIRED_TOOLBOX_BLOCK_TYPES = new Set<string>(REQUIRED_MISSION_KEYS);
-
-// Friendly names for Baymax messages
-const FRIENDLY_NAMES: Record<string, string> = {
-  "dataset.select": "“use dataset”",
-  "dataset.info": "“dataset info”",
-  "dataset.class_counts": "“class counts”",
-  "dataset.class_distribution_preview": "“class distribution preview”",
-  "dataset.sample_image": "“get sample image”",
-  "image.channels_split": "“split RGB channels”",
-};
-
-// Helper to randomise lines a bit
-function pickOne(options: string[]): string {
-  return options[Math.floor(Math.random() * options.length)];
-}
+import {
+  BookOpen,
+  Brain,
+  ArrowRight,
+  PlayCircle,
+  Layers3,
+  Database,
+  Target,
+  Sparkles,
+  CheckCircle2,
+  Orbit,
+  ChevronRight,
+  X,
+} from "lucide-react";
 
 export default function Module1Page() {
   const router = useRouter();
 
-  const blocklyDivRef = useRef<HTMLDivElement | null>(null);
-  const workspaceRef = useRef<WorkspaceSvg | null>(null);
+  const [videoWatched, setVideoWatched] = useState(false);
+  const [activePopup, setActivePopup] = useState<"video" | "summary" | "continue" | null>(null);
 
-  // For tutorial spotlight positioning
-  const workspaceContainerRef = useRef<HTMLDivElement | null>(null);
-  const baymaxPanelRef = useRef<HTMLDivElement | null>(null);
-  const outputPanelRef = useRef<HTMLDivElement | null>(null);
-
-  const [running, setRunning] = useState<boolean>(false);
-
-  const [logs, setLogs] = useState<LogItem[]>([]);
-  const [baymax, setBaymax] = useState<string>(
-    "Right now I’m basically staring into the void. Start by hanging a “use dataset” block so we have something to look at."
-  );
-  const [baymaxMood, setBaymaxMood] = useState<BaymaxMood>("neutral");
-  const [baymaxTyping, setBaymaxTyping] = useState<boolean>(false);
-
-  // Baymax animation
-  const [baymaxBump, setBaymaxBump] = useState(false);
-  const lastBaymaxTextRef = useRef<string>(baymax);
-
-  const [infoOpen, setInfoOpen] = useState(false);
-  const [infoTitle, setInfoTitle] = useState<string>();
-  const [infoText, setInfoText] = useState<string>();
-
-  const [submitOpen, setSubmitOpen] = useState(false);
-  const [submitTitle, setSubmitTitle] = useState("Submission");
-  const [submitLines, setSubmitLines] = useState<string[]>([]);
-  const [submitSuccess, setSubmitSuccess] = useState(false);
-
-  // Unlock Module 2 only after success
-  const [module2Unlocked, setModule2Unlocked] = useState(false);
-
-  // Live refs
-  const datasetKeyRef = useRef<string | null>(null);
-  const dsInfoRef = useRef<DatasetInfo | null>(null);
-  const sampleRef = useRef<SampleResponse | null>(null);
-
-  // Debounce
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const tokenRef = useRef(0);
-  const lastSigRef = useRef<string>("");
-  const lastSampleSigRef = useRef<string>("");
-
-  const [checkItems, setCheckItems] = useState<StageChecklistItem[]>([]);
-  const lastChecklistRef = useRef<StageChecklistItem[] | null>(null);
-
-  /* ---------- Tutorial state ---------- */
-  const [tutorialPromptOpen, setTutorialPromptOpen] = useState(true);
-  const [tutorialActive, setTutorialActive] = useState(false);
-  const [tutorialStep, setTutorialStep] = useState<number>(2);
-  const [focusRect, setFocusRect] = useState<DOMRect | null>(null);
-  const [cardPos, setCardPos] = useState<CardPos>(null);
-
-  /* ---------- Load dataset options for "use dataset" block ---------- */
-  useEffect(() => {
-    async function loadDatasets() {
-      try {
-        const resp = await fetchJSON<DatasetListResponse>(`${API_BASE}/datasets`);
-        const items = resp.items ?? [];
-        if (items.length > 0) {
-          setDatasetOptions(
-            items.map((d) => ({
-              name: d.name,
-              key: d.key,
-            }))
-          );
-        }
-      } catch {
-        // keep fallback "Recyclables (Mini)" option on error
-      }
-    }
-
-    loadDatasets();
-  }, []);
-
-  /* ---------- Global CSS for glow + Baymax animation ---------- */
-  useEffect(() => {
-    if (typeof document === "undefined") return;
-    const existing = document.getElementById("vb-mission-glow-style");
-    if (existing) return;
-
-    const style = document.createElement("style");
-    style.id = "vb-mission-glow-style";
-    style.textContent = `
-      @keyframes vb-mission-breathe {
-        0%   { filter: drop-shadow(0 0 0 rgba(251,191,36,0)); }
-        50%  { filter: drop-shadow(0 0 12px rgba(251,191,36,0.85)); }
-        100% { filter: drop-shadow(0 0 22px rgba(251,191,36,1)); }
-      }
-      .vb-mission-glow-block .blocklyPath {
-        stroke: #fbbf24 !important;
-        stroke-width: 2.4px;
-        animation: vb-mission-breathe 1.6s ease-in-out infinite alternate;
-      }
-
-      @keyframes vb-baymax-pop {
-        0%   { transform: translateY(0) scale(1); box-shadow: 0 0 0 0 rgba(56,189,248,0); }
-        35%  { transform: translateY(-6px) scale(1.04); box-shadow: 0 14px 30px rgba(56,189,248,0.7); }
-        100% { transform: translateY(0) scale(1); box-shadow: 0 0 0 0 rgba(56,189,248,0); }
-      }
-      .vb-baymax-bump {
-        animation: vb-baymax-pop 0.5s ease-out;
-      }
-    `;
-    document.head.appendChild(style);
-  }, []);
-
-  /* ---------- Helper: highlight needed blocks in the toolbox flyout ---------- */
-  function updateToolboxGlow() {
-    const wsAny = workspaceRef.current as any;
-    if (!wsAny) return;
-
-    const flyout =
-      wsAny.getFlyout?.() ||
-      wsAny.toolbox_?.flyout_ ||
-      wsAny.toolbox_?.getFlyout?.();
-    if (!flyout) return;
-
-    const flyWs = flyout.getWorkspace?.();
-    if (!flyWs) return;
-
-    const topBlocks = flyWs.getTopBlocks(false) || [];
-    topBlocks.forEach((b: any) => {
-      const svgRoot = b.getSvgRoot?.();
-      if (!svgRoot) return;
-
-      if (REQUIRED_TOOLBOX_BLOCK_TYPES.has(b.type)) {
-        svgRoot.classList.add("vb-mission-glow-block");
-      } else {
-        svgRoot.classList.remove("vb-mission-glow-block");
-      }
-    });
+  function handleWatchVideo() {
+    setActivePopup("video");
   }
 
-  /* ---------- Helper: set Baymax with animation ---------- */
-  function setBaymaxState(text: string, mood: BaymaxMood, typing: boolean) {
-    setBaymax(text);
-    setBaymaxMood(mood);
-    setBaymaxTyping(typing);
-
-    if (text !== lastBaymaxTextRef.current) {
-      lastBaymaxTextRef.current = text;
-      // Restart bump animation
-      setBaymaxBump(false);
-      requestAnimationFrame(() => {
-        setBaymaxBump(true);
-        setTimeout(() => setBaymaxBump(false), 500);
-      });
-    }
+  function handleVideoComplete() {
+    setVideoWatched(true);
+    setActivePopup("summary");
   }
 
-  /* ---------- Inject Blockly ---------- */
-  useEffect(() => {
-    if (!blocklyDivRef.current) return;
-
-    const ws = Blockly.inject(blocklyDivRef.current, {
-      toolbox: toolboxJson,
-      renderer: "zelos",
-      theme: LightTheme,
-      trashcan: true,
-      scrollbars: true,
-      zoom: { controls: true, wheel: true, startScale: 0.9 },
-    });
-    workspaceRef.current = ws;
-    try {
-      (ws as any).scrollCenter?.();
-    } catch {}
-
-    // initial toolbox glow once flyout exists
-    setTimeout(() => {
-      updateToolboxGlow();
-    }, 0);
-
-    const onInfo = (e: any) => {
-      const { title, text } = e?.detail ?? {};
-      setInfoTitle(title || "About this block");
-      setInfoText(text || "");
-      setInfoOpen(true);
-    };
-    window.addEventListener("vb:blockInfo", onInfo as any);
-
-    const onChange = () => {
-      if (debounceRef.current) clearTimeout(debounceRef.current);
-      debounceRef.current = setTimeout(() => {
-        instantFeedback();
-      }, 250);
-
-      // refresh toolbox glow after changes / category switches
-      setTimeout(() => {
-        updateToolboxGlow();
-      }, 0);
-    };
-    ws.addChangeListener(onChange);
-
-    setCheckItems(computeChecklist(ws));
-
-    return () => {
-      window.removeEventListener("vb:blockInfo", onInfo as any);
-      ws.removeChangeListener(onChange);
-      ws.dispose();
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [blocklyDivRef.current]);
-
-  /* ---------- Tutorial helpers ---------- */
-
-  function getDefaultRect(): DOMRect {
-    const vw = window.innerWidth || 1200;
-    const vh = window.innerHeight || 800;
-    const width = Math.min(500, vw - 80);
-    const height = 220;
-    const left = (vw - width) / 2;
-    const top = (vh - height) / 2;
-    return new DOMRect(left, top, width, height);
+  function handleOpenSummary() {
+    setActivePopup("summary");
   }
 
-  function updateFocusRectForStep(step: number) {
-    let target: HTMLElement | null = null;
-
-    if (step === 2) {
-      target = workspaceContainerRef.current;
-    } else if (step === 3) {
-      target = baymaxPanelRef.current;
-    } else if (step === 4) {
-      target = outputPanelRef.current;
-    }
-
-    if (target) {
-      const rect = target.getBoundingClientRect();
-      setFocusRect(rect);
-    } else {
-      setFocusRect(getDefaultRect());
-    }
+  function handleSummaryContinue() {
+    setActivePopup("continue");
   }
 
-  useEffect(() => {
-    if (!tutorialActive) {
-      setFocusRect(null);
-      setCardPos(null);
-      return;
-    }
-
-    updateFocusRectForStep(tutorialStep);
-
-    const onResize = () => {
-      updateFocusRectForStep(tutorialStep);
-    };
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tutorialActive, tutorialStep]);
-
-  // compute card position when focusRect changes
-  useEffect(() => {
-    if (!tutorialActive || !focusRect) {
-      setCardPos(null);
-      return;
-    }
-
-    const margin = 16;
-    const cardWidth = 340;
-    const cardHeight = 200;
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    const rect = focusRect;
-
-    let top = rect.top;
-    let left = rect.right + margin;
-
-    // 1. Try right side
-    if (rect.right + margin + cardWidth < vw) {
-      top = Math.min(rect.top, vh - cardHeight - margin);
-      left = rect.right + margin;
-    } else if (rect.left - margin - cardWidth > 0) {
-      // 2. Try left side
-      top = Math.min(rect.top, vh - cardHeight - margin);
-      left = rect.left - cardWidth - margin;
-    } else if (rect.bottom + margin + cardHeight < vh) {
-      // 3. Try below
-      top = rect.bottom + margin;
-      left = Math.min(rect.left, vw - cardWidth - margin);
-    } else {
-      // 4. Above as fallback
-      top = rect.top - cardHeight - margin;
-      left = Math.min(rect.left, vw - cardWidth - margin);
-    }
-
-    if (top < margin) top = margin;
-    if (left < margin) left = margin;
-
-    setCardPos({ top, left });
-  }, [tutorialActive, focusRect, tutorialStep]);
-
-  function renderTutorialTitle(step: number): string {
-    switch (step) {
-      case 2:
-        return "This is your building area";
-      case 3:
-        return "Meet Baymax 👋";
-      case 4:
-        return "See what your blocks do";
-      default:
-        return "Welcome to VisionBlocks";
-    }
+  function handleClosePopup() {
+    setActivePopup(null);
   }
 
-  function renderTutorialBody(step: number): string {
-    switch (step) {
-      case 2:
-        return "This area includes both the toolbox on the left and the main workspace. You'll drag blocks from the toolbox and snap them together in this space to build your computer-vision pipeline. Try to keep everything hanging from a single “use dataset” block so the robot knows what to work on.";
-      case 3:
-        return "Baymax watches what you build and gives hints if something’s missing or out of order. When you’re stuck, check this panel first.";
-      case 4:
-        return "The output panel shows dataset cards, charts, and image previews your blocks produce. It’s where you see the results of your chain.";
-      default:
-        return "We’ll take a super quick tour of the interface, then you’ll be ready to explore the mission.";
-    }
-  }
+  const summaryCards = [
+    {
+      title: "Neural Network",
+      description:
+        "A neural network is a system that helps computers learn patterns from data so they can make predictions or decisions.",
+      icon: <Brain className="h-6 w-6 text-cyan-300" />,
+      accent: "bg-cyan-400/10 border-cyan-400/20",
+    },
+    {
+      title: "Input Data",
+      description:
+        "Neural networks work with data such as images, text, sound, or numbers. The input is what the model receives to learn from.",
+      icon: <Database className="h-6 w-6 text-indigo-300" />,
+      accent: "bg-indigo-400/10 border-indigo-400/20",
+    },
+    {
+      title: "Layers",
+      description:
+        "Layers help the neural network process information step by step, learning useful features and patterns from the data.",
+      icon: <Layers3 className="h-6 w-6 text-emerald-300" />,
+      accent: "bg-emerald-400/10 border-emerald-400/20",
+    },
+    {
+      title: "Output / Prediction",
+      description:
+        "The output is the result the model produces, such as a label, classification, or prediction for a new example.",
+      icon: <Target className="h-6 w-6 text-fuchsia-300" />,
+      accent: "bg-fuchsia-400/10 border-fuchsia-400/20",
+    },
+  ];
 
-  function handleTutorialPrimary() {
-    // Next or finish
-    if (tutorialStep >= 4) {
-      setTutorialActive(false);
-      setFocusRect(null);
-      setCardPos(null);
-      return;
-    }
-    setTutorialStep((s) => Math.min(4, s + 1));
-  }
-
-  function handleTutorialSecondary() {
-    // Back or skip
-    if (tutorialStep <= 1) {
-      setTutorialActive(false);
-      setFocusRect(null);
-      setCardPos(null);
-      return;
-    }
-    setTutorialStep((s) => Math.max(1, s - 1));
-  }
-
-  /* ---------- Baymax helper driven by checklist ---------- */
-  function updateBaymaxFromChecklist(args: {
-    dsChain?: BlocklyBlock[];
-    checkItems: StageChecklistItem[];
-    sampleLoaded: boolean;
-    prevCheckItems?: StageChecklistItem[];
-  }) {
-    const { dsChain, checkItems, sampleLoaded, prevCheckItems } = args;
-    const done = checkItems.filter((i) => i.state === "ok").length;
-
-    const missingKeys = checkItems
-      .filter((i) => i.state === "missing")
-      .map((i) => i.key);
-    const wrongKeys = checkItems
-      .filter((i) => i.state === "wrong_place")
-      .map((i) => i.key);
-
-    // In mission order, so we can talk about "next"
-    const missionOrder = [
-      "dataset.select",
-      "dataset.info",
-      "dataset.class_counts",
-      "dataset.class_distribution_preview",
-      "dataset.sample_image",
-      "image.channels_split",
-    ] as const;
-
-    const firstMissing = missionOrder.find((k) => missingKeys.includes(k)) || null;
-
-    // Build sets of OK states to detect newly-correct blocks
-    const prevOk = new Set(
-      (prevCheckItems || [])
-        .filter((i) => i.state === "ok")
-        .map((i) => i.key)
-    );
-    const nowOk = new Set(
-      checkItems.filter((i) => i.state === "ok").map((i) => i.key)
-    );
-
-    const newlyOkOrdered = missionOrder.filter(
-      (k) => nowOk.has(k) && !prevOk.has(k)
-    );
-
-    // No dataset at all
-    if (!dsChain) {
-      const line = pickOne([
-        "I don’t see a “use dataset” block yet. Drop one in first so I know which folder of images we’re exploring.",
-        "Step one: pick a dataset. Try dragging a “use dataset” block into the workspace to get us started.",
-        "Right now I’m guessing in the dark. Add a “use dataset” block so we can plug into some real images.",
-      ]);
-      setBaymaxState(line, "hint", false);
-      return;
-    }
-
-    // Some blocks exist but order is off
-    if (wrongKeys.length > 0) {
-      const line = pickOne([
-        "You’ve got some good blocks in there, but the order is a bit jumbled. Keep everything hanging in one straight chain under “use dataset”.",
-        "Nice start! Try putting all the info and image blocks directly under the dataset block, top to bottom.",
-        "Almost there straighten the chain: dataset at the top, then info, then counts, then distribution, then image stuff.",
-      ]);
-      setBaymaxState(line, "warning", true);
-      return;
-    }
-
-    // ⚡ New: user added *some* mission block, but not the one that's next
-    if (firstMissing && newlyOkOrdered.length > 0) {
-      const justAdded = newlyOkOrdered[0];
-      if (justAdded !== firstMissing) {
-        const addedNice = FRIENDLY_NAMES[justAdded] ?? "that block";
-        const wantNice = FRIENDLY_NAMES[firstMissing] ?? "the earlier step";
-
-        // A couple of special cases to feel extra smart:
-        if (
-          justAdded === "dataset.sample_image" &&
-          firstMissing === "dataset.class_counts"
-        ) {
-          setBaymaxState(
-            pickOne([
-              "Nice, you grabbed a sample image already! Before we admire it too much, let’s slot in a “class counts” block above so we know how many examples each label has.",
-              "I like that you went straight to a picture. Now add “class counts” earlier in the chain so we understand the dataset before we stare at it.",
-            ]),
-            "hint",
-            true
-          );
-          return;
-        }
-
-        if (
-          justAdded === "dataset.sample_image" &&
-          firstMissing === "dataset.class_distribution_preview"
-        ) {
-          setBaymaxState(
-            pickOne([
-              "Cool sample! One more thing before we rely on it: add a “class distribution preview” block earlier so we can see if any label is dominating.",
-              "Jumping to an image is fun, but let’s drop in “class distribution preview” above it so we know how balanced things are.",
-            ]),
-            "hint",
-            true
-          );
-          return;
-        }
-
-        if (
-          justAdded === "image.channels_split" &&
-          firstMissing === "dataset.sample_image"
-        ) {
-          setBaymaxState(
-            pickOne([
-              "You added “split RGB channels”, nice! Now we just need a “get sample image” block before it so there’s an actual picture to split.",
-              "Great, you’re ready to split colors. Pop a “get sample image” block right before it so we have something to dissect.",
-            ]),
-            "hint",
-            true
-          );
-          return;
-        }
-
-        // Generic “nice, but we still need X earlier”
-        setBaymaxState(
-          pickOne([
-            `Nice, you added ${addedNice}. To finish this mission, we still need ${wantNice} earlier in the chain.`,
-            `That block will help later! Now let’s try not to skip some steps, add ${wantNice} above it so the story makes sense.`,
-          ]),
-          "hint",
-          true
-        );
-        return;
-      }
-    }
-
-    // If something specific is next, talk about that
-    if (firstMissing) {
-      const nice = FRIENDLY_NAMES[firstMissing] ?? "the next block in the list";
-
-      if (firstMissing === "dataset.info") {
-        setBaymaxState(
-          pickOne([
-            "We know which dataset we’re using, but we’re not asking it any basic questions yet. Drop in a “dataset info” block next.",
-            "Dataset chosen. Now add “dataset info” so we can see its name and the list of classes.",
-          ]),
-          "hint",
-          true
-        );
-        return;
-      }
-
-      if (firstMissing === "dataset.class_counts") {
-        setBaymaxState(
-          pickOne([
-            "Let’s see how many images we have for each label. A “class counts” block under the info block would be perfect now.",
-            "Good, we know the dataset. Next up, try the “class counts” block so we can catch any super tiny classes early.",
-          ]),
-          "hint",
-          true
-        );
-        return;
-      }
-
-      if (firstMissing === "dataset.class_distribution_preview") {
-        setBaymaxState(
-          pickOne([
-            "We know the counts, but not the percentages yet. Add a “class distribution preview” block to spot any big imbalances.",
-            "Counts are cool, but percentages help your brain. Try the “class distribution preview” block next.",
-          ]),
-          "hint",
-          true
-        );
-        return;
-      }
-
-      if (firstMissing === "dataset.sample_image") {
-        setBaymaxState(
-          pickOne([
-            "Right now we’re only talking *about* the dataset, not looking at any pictures. Add a “get sample image” block so we can see one.",
-            "Let’s grab a concrete example. A “get sample image” block will pull one picture out of the dataset for us.",
-          ]),
-          "hint",
-          true
-        );
-        return;
-      }
-
-      if (firstMissing === "image.channels_split") {
-        if (sampleLoaded) {
-          setBaymaxState(
-            pickOne([
-              "Nice, we’ve got a sample image! Drop in “split RGB channels” so we can peek at red, green, and blue separately.",
-              "That sample looks good. Now try “split RGB channels” to see what each color channel is contributing.",
-            ]),
-            "hint",
-            true
-          );
-        } else {
-          setBaymaxState(
-            pickOne([
-              "We’ll want “split RGB channels” after we pull a sample. Make sure you’ve got a “get sample image” block running first.",
-              "Once you’ve grabbed a sample image, add “split RGB channels” to really dissect it.",
-            ]),
-            "hint",
-            true
-          );
-        }
-        return;
-      }
-
-      // Generic fallback
-      setBaymaxState(
-        `We still haven’t added ${nice}. Try snapping it into the chain under the dataset block.`,
-        "hint",
-        true
-      );
-      return;
-    }
-
-    // All mission pieces present & in order
-    if (done === checkItems.length && checkItems.length > 0) {
-      const line = pickOne([
-        "This chain is doing everything we need: info, counts, distribution, and image exploration. If it looks good, hit “Submit & Run”.",
-        "Mission blocks all in place. You’re reading the dataset like a tiny researcher now.",
-        "Nice! You’ve built a full dataset-inspection pipeline. When you’re ready, run it and see everything in the panel.",
-      ]);
-      setBaymaxState(line, "success", false);
-      return;
-    }
-
-    // Default “almost there” vibe
-    setBaymaxState(
-      pickOne([
-        "You’re pretty close. Keep everything stacked under the dataset block and think: info → counts → distribution → sample → RGB split.",
-        "This is shaping up nicely. Check which mission blocks are still dim in the toolbox and drag them into your main chain.",
-        "Keep going, use the glowing blocks in the toolbox as a checklist. Snap them in order under “use dataset”.",
-      ]),
-      "neutral",
-      true
-    );
-  }
-
-  /* ---------- Instant feedback (attached-chain only) ---------- */
-  async function instantFeedback() {
-    const ws = workspaceRef.current;
-    if (!ws) return;
-
-    const chains = getTopChains(ws);
-    const dsChain = chains.find((ch) => hasType(ch, "dataset.select"));
-
-    // dataset key from that chain
-    if (dsChain) {
-      const dsBlock = dsChain.find((b) => b.type === "dataset.select");
-      datasetKeyRef.current = (dsBlock?.getFieldValue("DATASET") as string) || null;
-    } else {
-      datasetKeyRef.current = null;
-    }
-
-    // same-chain checks
-    const infoInChain = !!(dsChain && isAfter(dsChain, "dataset.select", "dataset.info"));
-    const countsInChain = !!(
-      dsChain && isAfter(dsChain, "dataset.select", "dataset.class_counts")
-    );
-    const distInChain = !!(
-      dsChain &&
-      isAfter(dsChain, "dataset.select", "dataset.class_distribution_preview")
-    );
-    const sampleInChain = !!(
-      dsChain && isAfter(dsChain, "dataset.select", "dataset.sample_image")
-    );
-    const splitInChain = !!(
-      dsChain && isAfter(dsChain, "dataset.select", "image.channels_split")
-    );
-    const grayInChain = !!(
-      dsChain && isAfter(dsChain, "dataset.select", "image.to_grayscale_preview")
-    ); // still supported if present, but not required
-
-    // sample config
-    let sampleConf: { mode: "random" | "index"; index?: number } | null = null;
-    if (sampleInChain && dsChain) {
-      const smp = dsChain.find((b) => b.type === "dataset.sample_image");
-      if (smp) {
-        const mode = (smp.getFieldValue("MODE") as "random" | "index") || "random";
-        const raw = smp.getFieldValue("INDEX");
-        const idx = typeof raw === "number" ? raw : parseInt(String(raw || 0), 10) || 0;
-        sampleConf = mode === "index" ? { mode, index: idx } : { mode };
-      }
-    }
-
-    // signature ONLY depends on the chain attached to dataset.select
-    const sig = JSON.stringify({
-      ds: datasetKeyRef.current ?? null,
-      infoInChain,
-      countsInChain,
-      distInChain,
-      sampleInChain,
-      sample: sampleConf || null,
-      splitInChain,
-      grayInChain,
-    });
-
-    // If nothing about the dataset chain changed, do NOT update Baymax.
-    if (sig === lastSigRef.current) {
-      return;
-    }
-    lastSigRef.current = sig;
-    const myToken = ++tokenRef.current;
-
-    try {
-      const newLogs: LogItem[] = [];
-
-      // dataset info family
-      if (datasetKeyRef.current) {
-        if (infoInChain) {
-          dsInfoRef.current = await fetchJSON<DatasetInfo>(
-            `${API_BASE}/datasets/${encodeURIComponent(datasetKeyRef.current)}/info`
-          );
-          newLogs.push({
-            kind: "card",
-            title: "Dataset Info",
-            lines: [
-              `Name: ${dsInfoRef.current.name}`,
-              `Classes: ${dsInfoRef.current.classes.join(", ") || "(none)"}`,
-            ],
-          });
-        }
-        if (countsInChain) {
-          if (!dsInfoRef.current) {
-            dsInfoRef.current = await fetchJSON<DatasetInfo>(
-              `${API_BASE}/datasets/${encodeURIComponent(datasetKeyRef.current)}/info`
-            );
-          }
-          const lines = Object.entries(dsInfoRef.current.approx_count || {}).map(
-            ([c, n]) => `${c}: ${n}`
-          );
-          newLogs.push({
-            kind: "card",
-            title: "Class Counts",
-            lines: lines.length ? lines : ["(no images)"],
-          });
-        }
-        if (distInChain) {
-          if (!dsInfoRef.current) {
-            dsInfoRef.current = await fetchJSON<DatasetInfo>(
-              `${API_BASE}/datasets/${encodeURIComponent(datasetKeyRef.current)}/info`
-            );
-          }
-          const total =
-            Object.values(dsInfoRef.current.approx_count || {}).reduce(
-              (a, c) => a + c,
-              0
-            ) || 1;
-          const chart = Object.entries(dsInfoRef.current.approx_count || {}).map(
-            ([label, count]) => ({
-              label,
-              percent: (count / total) * 100,
-            })
-          );
-          newLogs.push({
-            kind: "chart",
-            title: "Class Distribution (%)",
-            data: chart,
-          });
-        }
-      }
-
-      // sample + previews
-      let sampleLoaded = false;
-
-      if (datasetKeyRef.current && sampleConf && sampleInChain) {
-        const sampleSig = JSON.stringify({
-          ds: datasetKeyRef.current,
-          sampleConf,
-        });
-
-        if (sampleSig !== lastSampleSigRef.current || !sampleRef.current) {
-          const url =
-            sampleConf.mode === "index"
-              ? `${API_BASE}/datasets/${encodeURIComponent(
-                  datasetKeyRef.current
-                )}/sample?mode=index&index=${sampleConf.index}`
-              : `${API_BASE}/datasets/${encodeURIComponent(
-                  datasetKeyRef.current
-                )}/sample?mode=random`;
-
-          sampleRef.current = await fetchJSON<SampleResponse>(url);
-          lastSampleSigRef.current = sampleSig;
-        }
-
-        if (sampleRef.current) {
-          sampleLoaded = true;
-
-          // Always show the pinned sample image
-          newLogs.push({
-            kind: "image",
-            src: sampleRef.current.image_data_url,
-            caption: `Sample — label: ${sampleRef.current.label}`,
-          });
-
-          if (splitInChain) {
-            const split = await fetchJSON<SplitResp>(
-              `${API_BASE}/datasets/${encodeURIComponent(
-                datasetKeyRef.current
-              )}/split_channels?path=${encodeURIComponent(sampleRef.current.path)}`
-            );
-            newLogs.push({
-              kind: "images",
-              items: [
-                { src: split.r_data_url, caption: "Red channel" },
-                { src: split.g_data_url, caption: "Green channel" },
-                { src: split.b_data_url, caption: "Blue channel" },
-              ],
-            });
-          }
-
-          if (grayInChain) {
-            const gray = await fetchJSON<GrayResp>(
-              `${API_BASE}/datasets/${encodeURIComponent(
-                datasetKeyRef.current
-              )}/grayscale?path=${encodeURIComponent(sampleRef.current.path)}`
-            );
-            newLogs.push({
-              kind: "image",
-              src: gray.image_data_url,
-              caption: "Grayscale preview",
-            });
-          }
-        }
-      }
-
-      if (myToken === tokenRef.current) setLogs(newLogs);
-
-      const checklistNow = computeChecklist(ws);
-      setCheckItems(checklistNow);
-      const prevChecklist = lastChecklistRef.current || undefined;
-      lastChecklistRef.current = checklistNow;
-
-      updateBaymaxFromChecklist({
-        dsChain,
-        checkItems: checklistNow,
-        sampleLoaded,
-        prevCheckItems: prevChecklist,
-      });
-    } catch {
-      // ignore transient errors
-    }
-  }
-
-  /* ---------- Checklist (hidden in UI, but used logically) ---------- */
-  function computeChecklist(ws: WorkspaceSvg): StageChecklistItem[] {
-    const chains = getTopChains(ws);
-    const dsChain = chains.find((ch) => hasType(ch, "dataset.select"));
-    const items: StageChecklistItem[] = [];
-
-    const spec = [
-      { key: "dataset.select", label: "use dataset" },
-      { key: "dataset.info", label: "dataset info" },
-      { key: "dataset.class_counts", label: "class counts" },
-      {
-        key: "dataset.class_distribution_preview",
-        label: "class distribution preview",
-      },
-      { key: "dataset.sample_image", label: "get sample image" },
-      { key: "image.channels_split", label: "split RGB channels (preview)" },
-    ];
-
-    for (const it of spec) {
-      let state: Tri = "missing";
-
-      if (!dsChain) {
-        state = "missing";
-      } else {
-        const present = hasType(dsChain, it.key);
-        if (!present) state = "missing";
-        else {
-          const okOrder =
-            isAfter(dsChain, "dataset.select", it.key) ||
-            it.key === "dataset.select";
-          state = okOrder ? "ok" : "wrong_place";
-        }
-      }
-
-      items.push({ key: it.key, label: it.label, state });
-    }
-    return items;
-  }
-
-  /* ---------- Mission counter (how many required blocks are used) ---------- */
-  const missionProgress = useMemo(() => {
-    const total = REQUIRED_MISSION_KEYS.length;
-    let done = 0;
-    for (const it of checkItems) {
-      if (it.state === "ok" && REQUIRED_MISSION_KEYS.includes(it.key)) {
-        done++;
-      }
-    }
-    return { total, done };
-  }, [checkItems]);
-
-  /* ---------- Submit & Run ---------- */
-  async function run() {
-    const ws = workspaceRef.current;
-    if (!ws) return;
-
-    setRunning(true);
-    setBaymaxTyping(true);
-    try {
-      await instantFeedback();
-      const items = computeChecklist(ws);
-      const ok = items.every((i) => i.state === "ok");
-      setSubmitSuccess(ok);
-      setSubmitTitle(ok ? "Mission Complete!" : "Keep Exploring");
-      setSubmitLines(
-        ok
-          ? [
-              "✓ You explored dataset info, class counts, class distribution, loaded a sample, and visualized it in one clean chain.",
-            ]
-          : [
-              "• Some blocks are still missing or not lined up under the dataset in a single chain. Adjust the order and try again.",
-            ]
-      );
-      setSubmitOpen(true);
-
-      if (ok) {
-        setBaymaxState(
-          "Nice work. You’ve basically taught me how to look at a dataset like a tiny researcher. When you’re ready, we can head to Module 2 and start preprocessing.",
-          "success",
-          false
-        );
-      } else {
-        setBaymaxState(
-          "Not bad at all, just a few pieces out of place. Keep everything under the dataset block and think: info → stats → sample → visuals.",
-          "warning",
-          false
-        );
-      }
-
-      if (ok && !module2Unlocked) setModule2Unlocked(true);
-    } finally {
-      setRunning(false);
-    }
-  }
-
-  /* ---------- UI ---------- */
+  const flowSteps = [
+    {
+      step: "01",
+      title: "Watch the intro",
+      description: "Start with a short visual lesson that frames the problem simply.",
+      accent: "border-cyan-400/20 bg-cyan-400/10 text-cyan-200",
+    },
+    {
+      step: "02",
+      title: "Absorb the concepts",
+      description: "Review the big ideas: input, layers, and prediction.",
+      accent: "border-indigo-400/20 bg-indigo-400/10 text-indigo-200",
+    },
+    {
+      step: "03",
+      title: "Move to Module 2",
+      description: "Use that mental model to begin preparing the training data.",
+      accent: "border-fuchsia-400/20 bg-fuchsia-400/10 text-fuchsia-200",
+    },
+  ];
 
   return (
-    <div className="h-screen w-screen bg-[#E3E7F5] relative">
-      {/* Top nav (matches home style) */}
-      <header className="fixed top-0 left-0 right-0 z-20 backdrop-blur-xl bg-white/70 border-b border-white/60 shadow-sm">
-        <div className="max-w-[1400px] mx-auto px-5 h-16 flex items-center justify-between">
-          <div className="flex items-baseline gap-2">
-            <span className="text-lg font-semibold text-slate-900">
-              VisionBlocks
-            </span>
-            <span className="text-xs text-slate-500">
-              Module 1 · Learn to See
+    <div className="relative min-h-screen overflow-hidden animated-bg text-slate-100">
+      <div className="pointer-events-none absolute inset-0 neural-grid opacity-70" />
+      <div className="pointer-events-none absolute inset-0 neural-connections opacity-55" />
+      <div className="pointer-events-none absolute left-[10%] top-24 h-44 w-44 rounded-full bg-cyan-400/15 blur-3xl" />
+      <div className="pointer-events-none absolute right-[12%] top-40 h-52 w-52 rounded-full bg-indigo-500/15 blur-3xl" />
+      <div className="pointer-events-none absolute bottom-10 left-1/3 h-56 w-56 rounded-full bg-fuchsia-500/10 blur-3xl" />
+
+      <header className="fixed left-0 top-0 z-20 w-full border-b border-cyan-400/15 bg-slate-950/45 backdrop-blur-xl shadow-[0_12px_40px_rgba(2,6,23,0.45)]">
+        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-6">
+          <div className="flex items-center gap-2">
+            <span className="text-lg font-semibold text-slate-100">TeamBlock AI</span>
+            <span className="text-xs text-slate-400">
+              Collaborative Platform for Neural Network Design
             </span>
           </div>
-          <div className="flex items-center gap-3">
-            {/* Home button */}
+
+          <nav className="flex items-center gap-4 text-sm font-medium text-slate-300">
             <button
               onClick={() => router.push("/")}
-              className="px-3 py-1.5 rounded-full border border-slate-300 bg-white/80 text-xs font-medium text-slate-700 hover:border-sky-400 hover:text-sky-600 hover:shadow-[0_0_0_1px_rgba(56,189,248,0.45)] transition"
+              className="rounded-full bg-cyan-400 px-3 py-1 text-slate-950 shadow-[0_0_20px_rgba(34,211,238,0.35)] transition hover:bg-cyan-300"
             >
               Home
             </button>
-
-            {/* Submit & Run (green) */}
             <button
-              onClick={() => {
-                if (!running) run();
-              }}
-              disabled={running}
-              className={`relative px-4 py-1.5 rounded-full text-sm font-semibold text-white shadow-md transition
-                ${
-                  running
-                    ? "bg-emerald-500/70 cursor-not-allowed"
-                    : "bg-emerald-500 hover:bg-emerald-400 hover:shadow-[0_0_15px_rgba(16,185,129,0.7)]"
-                }`}
+              onClick={() => router.push("/module1")}
+              className="text-cyan-300 transition hover:text-cyan-200"
             >
-              <span className="relative z-10">
-                {running ? "Submitting…" : "Submit & Run"}
-              </span>
-              {!running && (
-                <span className="absolute inset-0 rounded-full bg-emerald-400/40 blur-sm opacity-0 hover:opacity-100 transition" />
-              )}
+              M1
             </button>
-
-            {/* Module 2 button (unlocks on success) */}
-            {module2Unlocked ? (
-              <button
-                onClick={() => router.push("/module2")}
-                className="px-4 py-1.5 rounded-full border border-sky-400 bg-white/80 text-sm font-medium text-sky-700 hover:bg-sky-50 hover:shadow-[0_0_0_1px_rgba(56,189,248,0.55)] transition"
-                title="Go to Module 2"
-              >
-                Module 2
-              </button>
-            ) : (
-              <button
-                type="button"
-                aria-disabled="true"
-                className="px-4 py-1.5 rounded-full border border-slate-300 bg-white/60 text-sm font-medium text-slate-400 cursor-not-allowed"
-                title="Complete this mission to unlock Module 2"
-              >
-                Module 2
-              </button>
-            )}
-          </div>
+            <button
+              onClick={() => router.push("/module2")}
+              className="transition hover:text-cyan-300"
+            >
+              M2
+            </button>
+            <button
+              onClick={() => router.push("/module3")}
+              className="transition hover:text-cyan-300"
+            >
+              M3
+            </button>
+          </nav>
         </div>
       </header>
 
-      {/* Main layout */}
-      <div className="pt-20 h-full">
-        <div
-          className="max-w-[1400px] mx-auto px-4 h-[calc(100vh-5rem)] grid gap-4"
-          style={{ gridTemplateColumns: `minmax(0, 1.9fr) minmax(0, 1.2fr)` }}
-        >
-          {/* LEFT: Blockly workspace */}
-          <div
-            ref={workspaceContainerRef}
-            className="h-full min-h-0 rounded-3xl bg-white shadow-[0_22px_60px_rgba(15,23,42,0.25)] border border-white/70 overflow-hidden"
-          >
-            <div ref={blocklyDivRef} className="w-full h-full min-h-0" />
-          </div>
+      <main className="relative z-10 mx-auto max-w-[1400px] px-6 pb-10 pt-32">
+        <section className="mb-12 grid gap-8 xl:grid-cols-[1.15fr_0.85fr] xl:items-stretch">
+          <div>
+            <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-cyan-400/20 bg-slate-900/60 px-4 py-2 text-sm text-cyan-100 shadow-[0_10px_30px_rgba(8,47,73,0.22)]">
+              <BookOpen className="h-4 w-4" />
+              <span>Start your first learning mission</span>
+            </div>
 
-          {/* RIGHT: Baymax + Output (scrollable) */}
-          <div className="h-full min-h-0 rounded-3xl border border-white/80 bg-gradient-to-b from-white/90 to-[#E0E5F4] shadow-[0_18px_45px_rgba(15,23,42,0.22)] flex flex-col">
-            <div className="flex flex-col min-h-0 px-4 py-4 gap-4">
-              {/* Baymax panel wrapper (for tutorial focus) + mission counter */}
-              <div
-                ref={baymaxPanelRef}
-                className={`shrink-0 transition-transform ${
-                  baymaxBump ? "vb-baymax-bump" : ""
-                }`}
+            <h1 className="max-w-5xl text-4xl font-extrabold leading-tight md:text-6xl">
+              What is a Neural Network,
+              <br />
+              <span className="bg-gradient-to-r from-cyan-300 via-sky-300 to-fuchsia-300 bg-clip-text text-transparent">
+                and how do we use it to solve problems?
+              </span>
+            </h1>
+
+            <p className="mt-5 max-w-3xl text-lg leading-8 text-slate-300">
+              In this module, learners begin with a short video lesson that introduces
+              neural networks in a simple way. After watching, they review the main
+              ideas through summary cards before moving to Module 2.
+            </p>
+
+            <div className="mt-8 flex flex-wrap gap-3">
+              <button
+                onClick={handleWatchVideo}
+                className="inline-flex items-center gap-2 rounded-full bg-cyan-400 px-6 py-3 text-sm font-semibold text-slate-950 shadow-[0_0_24px_rgba(34,211,238,0.28)] transition hover:bg-cyan-300"
               >
-                <div className="flex items-center justify-end mb-2">
-                  <div
-                    className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold border shadow-sm transition-colors ${
-                      missionProgress.done >= missionProgress.total
-                        ? "bg-emerald-100 border-emerald-400 text-emerald-700"
-                        : "bg-amber-50 border-amber-300 text-amber-700"
-                    }`}
-                  >
-                    <span>Mission blocks:</span>
-                    <span>
-                      {missionProgress.done} / {missionProgress.total}
-                    </span>
-                  </div>
-                </div>
+                <PlayCircle className="h-4 w-4" />
+                Start Module 1
+              </button>
+              <button
+                onClick={() => router.push("/")}
+                className="inline-flex items-center gap-2 rounded-full border border-cyan-400/20 bg-slate-900/70 px-6 py-3 text-sm font-medium text-slate-100 transition hover:border-cyan-300/40 hover:text-cyan-200"
+              >
+                Back to Homepage
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
 
-                <BaymaxPanel
-                  line={baymax}
-                  mood={baymaxMood}
-                  typing={baymaxTyping}
-                  dark={false}
-                />
+            <div className="mt-10 grid gap-4 sm:grid-cols-3">
+              <div className="rounded-[24px] border border-cyan-400/15 bg-slate-950/55 p-5 shadow-[0_18px_40px_rgba(15,23,42,0.24)] backdrop-blur-md">
+                <p className="text-xs uppercase tracking-[0.18em] text-cyan-200/70">
+                  Focus
+                </p>
+                <p className="mt-3 text-lg font-semibold text-slate-100">
+                  Build intuition first
+                </p>
               </div>
-
-              {/* Output takes rest */}
-              <div ref={outputPanelRef} className="flex-1 min-h-0">
-                <OutputPanel
-                  logs={logs}
-                  onClear={() => setLogs([])}
-                  dark={false}
-                />
+              <div className="rounded-[24px] border border-indigo-400/15 bg-slate-950/55 p-5 shadow-[0_18px_40px_rgba(15,23,42,0.24)] backdrop-blur-md">
+                <p className="text-xs uppercase tracking-[0.18em] text-indigo-200/70">
+                  Format
+                </p>
+                <p className="mt-3 text-lg font-semibold text-slate-100">
+                  Video + summary cards
+                </p>
               </div>
-
-              {/* Hidden checklist – still used, not shown */}
-              <div className="hidden">
-                <MissionChecklistStage items={checkItems} dark={false} />
+              <div className="rounded-[24px] border border-fuchsia-400/15 bg-slate-950/55 p-5 shadow-[0_18px_40px_rgba(15,23,42,0.24)] backdrop-blur-md">
+                <p className="text-xs uppercase tracking-[0.18em] text-fuchsia-200/70">
+                  Outcome
+                </p>
+                <p className="mt-3 text-lg font-semibold text-slate-100">
+                  Ready for data prep
+                </p>
               </div>
             </div>
           </div>
-        </div>
-      </div>
 
-      {/* Tutorial spotlight overlay */}
-      {tutorialActive && focusRect && (
-        <div className="fixed inset-0 z-[900] pointer-events-none">
-          {/* Four blurred/dim regions around the focus rect */}
-          {/* Top */}
-          <div
-            className="absolute left-0 right-0 bg-slate-900/55 backdrop-blur-[3px] pointer-events-auto"
-            style={{ top: 0, height: Math.max(0, focusRect.top) }}
-          />
-          {/* Bottom */}
-          <div
-            className="absolute left-0 right-0 bg-slate-900/55 backdrop-blur-[3px] pointer-events-auto"
-            style={{ top: focusRect.bottom, bottom: 0 }}
-          />
-          {/* Left */}
-          <div
-            className="absolute bg-slate-900/55 backdrop-blur-[3px] pointer-events-auto"
-            style={{
-              top: focusRect.top,
-              height: focusRect.height,
-              left: 0,
-              width: Math.max(0, focusRect.left),
-            }}
-          />
-          {/* Right */}
-          <div
-            className="absolute bg-slate-900/55 backdrop-blur-[3px] pointer-events-auto"
-            style={{
-              top: focusRect.top,
-              height: focusRect.height,
-              left: focusRect.right,
-              right: 0,
-            }}
-          />
+          <div className="relative overflow-hidden rounded-[32px] border border-cyan-400/15 bg-[linear-gradient(180deg,rgba(15,23,42,0.82)_0%,rgba(6,11,26,0.94)_100%)] p-7 shadow-[0_24px_60px_rgba(2,6,23,0.42)] backdrop-blur-md">
+            <div className="pointer-events-none absolute -right-10 top-8 h-36 w-36 rounded-full bg-cyan-400/10 blur-3xl" />
+            <div className="pointer-events-none absolute bottom-0 left-0 h-32 w-32 rounded-full bg-fuchsia-500/10 blur-3xl" />
 
-          {/* Highlight border around focus area */}
-          <div
-            className="absolute rounded-2xl pointer-events-none"
-            style={{
-              top: Math.max(0, focusRect.top - 6),
-              left: Math.max(0, focusRect.left - 6),
-              width: focusRect.width + 12,
-              height: focusRect.height + 12,
-              boxShadow:
-                "0 0 0 2px rgba(251,191,36,0.9), 0 0 30px rgba(251,191,36,0.85)",
-            }}
-          />
-
-          {/* Tutorial card positioned next to focus */}
-          {cardPos && (
-            <div
-              className="absolute z-[1000] pointer-events-auto"
-              style={{ top: cardPos.top, left: cardPos.left }}
-            >
-              <div className="max-w-[340px] w-[340px] rounded-2xl bg-white shadow-2xl border border-slate-200 p-5">
-                <h2 className="text-lg font-semibold text-slate-900 mb-2">
-                  {renderTutorialTitle(tutorialStep)}
+            <div className="mb-5 flex items-center justify-between">
+              <div>
+                <p className="text-sm font-medium uppercase tracking-[0.18em] text-cyan-200/70">
+                  Neural mission
+                </p>
+                <h2 className="mt-2 text-3xl font-semibold text-slate-50">
+                  Guided learning flow
                 </h2>
-                <p className="text-sm text-slate-600 mb-4">
-                  {renderTutorialBody(tutorialStep)}
+              </div>
+              <Orbit className="h-6 w-6 text-cyan-300" />
+            </div>
+
+            <div className="space-y-4">
+              {flowSteps.map((item) => (
+                <div
+                  key={item.step}
+                  className="rounded-[24px] border border-white/5 bg-slate-950/70 p-4"
+                >
+                  <div className="flex items-start gap-4">
+                    <div
+                      className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border text-sm font-semibold ${item.accent}`}
+                    >
+                      {item.step}
+                    </div>
+                    <div>
+                      <p className="text-lg font-semibold text-slate-100">{item.title}</p>
+                      <p className="mt-1 text-sm leading-6 text-slate-400">
+                        {item.description}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="mt-6 rounded-[24px] border border-cyan-400/15 bg-slate-900/65 p-5">
+              <div className="flex items-center gap-3">
+                <Sparkles className="h-5 w-5 text-cyan-300" />
+                <p className="text-sm font-medium text-slate-200">
+                  Designed to remove the fear of AI by starting with concepts, not code.
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section className="mb-8">
+          <div className="rounded-[32px] border border-cyan-400/15 bg-slate-950/55 p-6 shadow-[0_20px_50px_rgba(15,23,42,0.28)] backdrop-blur-md">
+            <div className="grid gap-6 lg:grid-cols-[1.2fr_0.8fr]">
+              <div>
+                <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-cyan-400/20 bg-cyan-400/10 px-3 py-1 text-sm font-medium text-cyan-200">
+                  <Brain className="h-4 w-4" />
+                  Module 1
+                </div>
+
+                <h2 className="text-2xl font-semibold text-slate-50 md:text-3xl">
+                  Understand the Problem
+                </h2>
+
+                <p className="mt-4 max-w-2xl leading-7 text-slate-300">
+                  This first module is designed as a guided introduction. The learner
+                  watches a video titled{" "}
+                  <span className="font-semibold text-slate-100">
+                    &quot;What is a neural network and how do we use it to solve
+                    problems?&quot;
+                  </span>
+                  , then reviews the essential ideas needed before continuing to data
+                  preparation in Module 2.
                 </p>
 
-                <div className="flex items-center justify-between gap-3 mt-2">
+                <div className="mt-6 flex flex-wrap gap-3">
                   <button
-                    onClick={handleTutorialSecondary}
-                    className="px-3 py-1.5 rounded-full border border-slate-300 bg-white text-xs font-medium text-slate-600 hover:bg-slate-50 hover:border-slate-400 transition"
+                    onClick={handleWatchVideo}
+                    className="inline-flex items-center gap-2 rounded-full bg-cyan-400 px-5 py-2.5 text-sm font-semibold text-slate-950 shadow-[0_0_24px_rgba(34,211,238,0.28)] transition hover:bg-cyan-300"
                   >
-                    {tutorialStep <= 1 ? "Skip tour" : "Back"}
+                    <PlayCircle className="h-4 w-4" />
+                    Watch Video / Demo
                   </button>
 
-                  <button
-                    onClick={handleTutorialPrimary}
-                    className="px-4 py-1.5 rounded-full bg-sky-500 text-xs font-semibold text-white shadow-sm hover:bg-sky-400 hover:shadow-[0_0_12px_rgba(56,189,248,0.7)] transition"
-                  >
-                    {tutorialStep >= 4 ? "Finish" : "Next"}
-                  </button>
+                  {videoWatched && (
+                    <button
+                      onClick={handleOpenSummary}
+                      className="inline-flex items-center gap-2 rounded-full border border-cyan-400/20 bg-slate-900/80 px-5 py-2.5 text-sm font-medium text-slate-100 transition hover:border-cyan-300/40 hover:text-cyan-200"
+                    >
+                      <CheckCircle2 className="h-4 w-4" />
+                      Show Summary
+                    </button>
+                  )}
                 </div>
+              </div>
+
+              <div className="rounded-[28px] border border-cyan-400/15 bg-[linear-gradient(180deg,rgba(15,23,42,0.8)_0%,rgba(9,15,30,0.95)_100%)] p-6 shadow-inner shadow-cyan-950/20">
+                <h3 className="text-lg font-semibold text-slate-50">Why this module matters</h3>
+                <p className="mt-3 text-sm leading-6 text-slate-400">
+                  This lesson builds the learner&apos;s mental model before any data or
+                  model building starts. It should feel welcoming, clear, and visual.
+                </p>
+
+                <div className="mt-6 space-y-3">
+                  <div className="rounded-2xl border border-cyan-400/10 bg-slate-900/75 p-4">
+                    <p className="text-xs uppercase tracking-[0.16em] text-cyan-200/70">
+                      Goal
+                    </p>
+                    <p className="mt-2 text-sm text-slate-200">
+                      Understand what a neural network actually does.
+                    </p>
+                  </div>
+                  <div className="rounded-2xl border border-indigo-400/10 bg-slate-900/75 p-4">
+                    <p className="text-xs uppercase tracking-[0.16em] text-indigo-200/70">
+                      Learner feeling
+                    </p>
+                    <p className="mt-2 text-sm text-slate-200">
+                      Confident enough to continue without feeling lost.
+                    </p>
+                  </div>
+                  <div className="rounded-2xl border border-fuchsia-400/10 bg-slate-900/75 p-4">
+                    <p className="text-xs uppercase tracking-[0.16em] text-fuchsia-200/70">
+                      Next move
+                    </p>
+                    <p className="mt-2 text-sm text-slate-200">
+                      Transition smoothly into data preparation in Module 2.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      {activePopup && (
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/70 px-4 py-8 backdrop-blur-md">
+          <div className="absolute inset-0" onClick={handleClosePopup} />
+
+          {activePopup === "video" && (
+            <div className="relative z-10 w-full max-w-5xl overflow-hidden rounded-[34px] border border-cyan-400/20 bg-[linear-gradient(180deg,rgba(15,23,42,0.96)_0%,rgba(6,11,26,0.98)_100%)] p-6 shadow-[0_30px_80px_rgba(2,6,23,0.58)]">
+              <button
+                onClick={handleClosePopup}
+                className="absolute right-5 top-5 rounded-full border border-cyan-400/15 bg-slate-900/80 p-2 text-slate-300 transition hover:border-cyan-300/40 hover:text-cyan-200"
+              >
+                <X className="h-4 w-4" />
+              </button>
+
+              <div className="mb-6 flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+                <div>
+                  <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-cyan-400/20 bg-cyan-400/10 px-3 py-1 text-xs font-medium uppercase tracking-[0.18em] text-cyan-200">
+                    <PlayCircle className="h-3.5 w-3.5" />
+                    Step 1
+                  </div>
+                  <h2 className="text-3xl font-semibold text-slate-50">Video Lesson</h2>
+                  <p className="mt-2 max-w-2xl text-slate-400">
+                    Treat this popup like a dedicated learning screen. It keeps the
+                    learner focused on one step at a time.
+                  </p>
+                </div>
+                <span className="inline-flex items-center gap-2 rounded-full border border-cyan-400/20 bg-cyan-400/10 px-3 py-1 text-xs font-medium text-cyan-200">
+                  Demo area active
+                </span>
+              </div>
+
+              <div className="overflow-hidden rounded-[28px] border border-cyan-400/20 bg-slate-950/80 shadow-[0_20px_50px_rgba(8,47,73,0.2)]">
+                <video
+                  controls
+                  className="aspect-video w-full bg-slate-950"
+                  onEnded={handleVideoComplete}
+                >
+                  <source src="/walkthrough.m4v" type="video/mp4" />
+                  Your browser does not support the video tag.
+                </video>
+              </div>
+
+              <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:justify-end">
+                <button
+                  onClick={handleClosePopup}
+                  className="rounded-full border border-cyan-400/15 bg-slate-900/80 px-5 py-2.5 text-sm font-medium text-slate-200 transition hover:border-cyan-300/40 hover:text-cyan-200"
+                >
+                  Close
+                </button>
+                <button
+                  onClick={handleVideoComplete}
+                  className="inline-flex items-center justify-center gap-2 rounded-full bg-cyan-400 px-5 py-2.5 text-sm font-semibold text-slate-950 shadow-[0_0_24px_rgba(34,211,238,0.28)] transition hover:bg-cyan-300"
+                >
+                  I watched it
+                  <ArrowRight className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {activePopup === "summary" && (
+            <div className="relative z-10 w-full max-w-6xl overflow-hidden rounded-[34px] border border-cyan-400/20 bg-[linear-gradient(180deg,rgba(15,23,42,0.96)_0%,rgba(6,11,26,0.98)_100%)] p-6 shadow-[0_30px_80px_rgba(2,6,23,0.58)]">
+              <button
+                onClick={handleClosePopup}
+                className="absolute right-5 top-5 rounded-full border border-cyan-400/15 bg-slate-900/80 p-2 text-slate-300 transition hover:border-cyan-300/40 hover:text-cyan-200"
+              >
+                <X className="h-4 w-4" />
+              </button>
+
+              <div className="mb-6">
+                <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-indigo-400/20 bg-indigo-400/10 px-3 py-1 text-xs font-medium uppercase tracking-[0.18em] text-indigo-200">
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  Step 2
+                </div>
+                <h2 className="text-3xl font-semibold text-slate-50">Summary: Key Concepts</h2>
+                <p className="mt-2 max-w-3xl text-slate-400">
+                  Review the main ideas in a focused overlay instead of pushing the
+                  page downward.
+                </p>
+              </div>
+
+              <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-4">
+                {summaryCards.map((card) => (
+                  <div
+                    key={card.title}
+                    className="group rounded-[28px] border border-cyan-400/12 bg-slate-950/55 p-6 shadow-[0_18px_40px_rgba(15,23,42,0.24)] backdrop-blur-md transition hover:-translate-y-1 hover:border-cyan-300/30 hover:shadow-[0_22px_48px_rgba(8,145,178,0.15)]"
+                  >
+                    <div
+                      className={`mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border ${card.accent}`}
+                    >
+                      {card.icon}
+                    </div>
+                    <h3 className="text-xl font-semibold text-slate-100">{card.title}</h3>
+                    <p className="mt-3 leading-7 text-slate-400">{card.description}</p>
+                  </div>
+                ))}
+              </div>
+
+              <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:justify-end">
+                <button
+                  onClick={handleClosePopup}
+                  className="rounded-full border border-cyan-400/15 bg-slate-900/80 px-5 py-2.5 text-sm font-medium text-slate-200 transition hover:border-cyan-300/40 hover:text-cyan-200"
+                >
+                  Close
+                </button>
+                <button
+                  onClick={handleSummaryContinue}
+                  className="inline-flex items-center justify-center gap-2 rounded-full bg-cyan-400 px-5 py-2.5 text-sm font-semibold text-slate-950 shadow-[0_0_24px_rgba(34,211,238,0.28)] transition hover:bg-cyan-300"
+                >
+                  Continue
+                  <ArrowRight className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {activePopup === "continue" && (
+            <div className="relative z-10 w-full max-w-3xl overflow-hidden rounded-[34px] border border-cyan-400/20 bg-[linear-gradient(180deg,rgba(15,23,42,0.96)_0%,rgba(6,11,26,0.98)_100%)] p-6 shadow-[0_30px_80px_rgba(2,6,23,0.58)]">
+              <button
+                onClick={handleClosePopup}
+                className="absolute right-5 top-5 rounded-full border border-cyan-400/15 bg-slate-900/80 p-2 text-slate-300 transition hover:border-cyan-300/40 hover:text-cyan-200"
+              >
+                <X className="h-4 w-4" />
+              </button>
+
+              <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-fuchsia-400/20 bg-fuchsia-400/10 px-3 py-1 text-xs font-medium uppercase tracking-[0.18em] text-fuchsia-200">
+                <ArrowRight className="h-3.5 w-3.5" />
+                Step 3
+              </div>
+              <h2 className="text-3xl font-semibold text-slate-50">Ready for Module 2?</h2>
+              <p className="mt-3 text-slate-300">
+                Once the learner understands what a neural network is, the next step
+                is to prepare the data for training.
+              </p>
+
+              <div className="mt-6 rounded-[26px] border border-cyan-400/15 bg-slate-900/70 p-5">
+                <p className="text-sm leading-7 text-slate-300">
+                  You can close this popup and stay on Module 1, or move directly into
+                  Module 2 now. The top navigation button is also unlocked.
+                </p>
+              </div>
+
+              <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:justify-end">
+                <button
+                  onClick={handleClosePopup}
+                  className="rounded-full border border-cyan-400/15 bg-slate-900/80 px-5 py-2.5 text-sm font-medium text-slate-200 transition hover:border-cyan-300/40 hover:text-cyan-200"
+                >
+                  Stay here
+                </button>
+                <button
+                  onClick={() => router.push("/module2")}
+                  className="inline-flex items-center justify-center gap-2 rounded-full bg-cyan-400 px-5 py-2.5 text-sm font-semibold text-slate-950 shadow-[0_0_24px_rgba(34,211,238,0.28)] transition hover:bg-cyan-300"
+                >
+                  Continue to Module 2
+                  <ArrowRight className="h-4 w-4" />
+                </button>
               </div>
             </div>
           )}
         </div>
       )}
 
-      {/* Tutorial opt-in prompt (centered) */}
-      {tutorialPromptOpen && !tutorialActive && (
-        <div className="fixed inset-0 z-[950] flex items-center justify-center bg-slate-900/40 backdrop-blur-sm">
-          <div className="max-w-md w-full mx-4 rounded-2xl bg-white shadow-2xl border border-slate-200 p-6">
-            <h2 className="text-xl font-semibold text-slate-900 mb-2">
-              Welcome to VisionBlocks 👋
-            </h2>
-            <p className="text-sm text-slate-600 mb-4">
-              This is your first mission: learning how to “see” a dataset. Do you
-              want a 30-second tour of the interface before you start?
-            </p>
+      <style jsx global>{`
+        .animated-bg {
+          background:
+            radial-gradient(circle at 18% 20%, rgba(34, 211, 238, 0.18), transparent 32%),
+            radial-gradient(circle at 80% 18%, rgba(129, 140, 248, 0.2), transparent 28%),
+            radial-gradient(circle at 58% 78%, rgba(217, 70, 239, 0.14), transparent 34%),
+            linear-gradient(160deg, #020617 0%, #08111f 42%, #0f172a 100%);
+          background-size: 200% 200%;
+          animation: hueShift 18s ease-in-out infinite alternate;
+        }
 
-            <div className="flex items-center justify-end gap-3 mt-2">
-              <button
-                onClick={() => {
-                  setTutorialPromptOpen(false);
-                  setTutorialActive(false);
-                }}
-                className="px-3 py-1.5 rounded-full border border-slate-300 bg-white text-xs font-medium text-slate-600 hover:bg-slate-50 hover:border-slate-400 transition"
-              >
-                Skip for now
-              </button>
-              <button
-                onClick={() => {
-                  setTutorialPromptOpen(false);
-                  setTutorialActive(true);
-                  setTutorialStep(2);
-                  // Force an initial focus rect in case the effect hasn't run yet
-                  setTimeout(() => {
-                    try {
-                      updateFocusRectForStep(2);
-                    } catch {
-                      // ignore
-                    }
-                  }, 0);
-                }}
-                className="px-4 py-1.5 rounded-full bg-sky-500 text-xs font-semibold text-white shadow-sm hover:bg-sky-400 hover:shadow-[0_0_12px_rgba(56,189,248,0.7)] transition"
-              >
-                Start quick tour
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+        .neural-grid {
+          background-image:
+            linear-gradient(rgba(56, 189, 248, 0.08) 1px, transparent 1px),
+            linear-gradient(90deg, rgba(56, 189, 248, 0.08) 1px, transparent 1px);
+          background-size: 72px 72px;
+          mask-image: radial-gradient(circle at center, black 55%, transparent 100%);
+        }
 
-      {/* Info Modal */}
-      <InfoModal
-        open={infoOpen}
-        title={infoTitle}
-        text={infoText}
-        dark={false}
-        onClose={() => setInfoOpen(false)}
-      />
+        .neural-connections {
+          background-image:
+            radial-gradient(circle at 15% 20%, rgba(103, 232, 249, 0.85) 0 2px, transparent 3px),
+            radial-gradient(circle at 35% 42%, rgba(165, 180, 252, 0.75) 0 2px, transparent 3px),
+            radial-gradient(circle at 62% 28%, rgba(103, 232, 249, 0.8) 0 2px, transparent 3px),
+            radial-gradient(circle at 78% 54%, rgba(217, 70, 239, 0.75) 0 2px, transparent 3px),
+            radial-gradient(circle at 48% 70%, rgba(103, 232, 249, 0.65) 0 2px, transparent 3px),
+            linear-gradient(115deg, transparent 24%, rgba(56, 189, 248, 0.12) 25%, transparent 26%),
+            linear-gradient(145deg, transparent 48%, rgba(129, 140, 248, 0.12) 49%, transparent 50%),
+            linear-gradient(90deg, transparent 62%, rgba(217, 70, 239, 0.1) 63%, transparent 64%);
+          mix-blend-mode: screen;
+        }
 
-      {/* Submission Modal */}
-      <SubmissionModal
-        open={submitOpen}
-        onClose={() => setSubmitOpen(false)}
-        dark={false}
-        title={submitTitle}
-        lines={submitLines}
-        success={submitSuccess}
-      />
+        @keyframes hueShift {
+          0% {
+            background-position: 0% 30%;
+          }
+          50% {
+            background-position: 50% 70%;
+          }
+          100% {
+            background-position: 100% 40%;
+          }
+        }
+      `}</style>
     </div>
   );
 }

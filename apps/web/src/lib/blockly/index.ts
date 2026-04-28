@@ -364,42 +364,74 @@ Blockly.Blocks["m2.pad"] = {
   },
 };
 
-// Brightness / Contrast
-Blockly.Blocks["m2.brightness_contrast"] = {
+// Brightness
+Blockly.Blocks["m2.brightness"] = {
   init: function () {
     this.appendDummyInput("ROW")
-      .appendField("brightness / contrast")
-      .appendField("brightness")
-      .appendField(new (Blockly as any).FieldNumber(0, -50, 50, 1), "B")
-      .appendField("contrast")
+      .appendField("adjust brightness")
+      .appendField("amount")
+      .appendField(new (Blockly as any).FieldNumber(0, -50, 50, 1), "B");
+    setStatement(this);
+    this.setColour(C_VIOLET);
+    appendInfo(
+      this,
+      "Makes the whole image lighter or darker. Use this when the picture looks too dim or too bright.",
+      "ROW",
+      "Brightness"
+    );
+  },
+};
+
+// Contrast
+Blockly.Blocks["m2.contrast"] = {
+  init: function () {
+    this.appendDummyInput("ROW")
+      .appendField("adjust contrast")
+      .appendField("amount")
       .appendField(new (Blockly as any).FieldNumber(0, -50, 50, 1), "C");
     setStatement(this);
     this.setColour(C_VIOLET);
     appendInfo(
       this,
-      "Bright = lighter, contrast = stronger color differences. Useful if photos look too dark or flat.",
+      "Changes the difference between lighter and darker parts of the image so shapes stand out more clearly.",
       "ROW",
-      "Brightness & Contrast"
+      "Contrast"
     );
   },
 };
 
-// Blur / Sharpen
-Blockly.Blocks["m2.blur_sharpen"] = {
+// Blur
+Blockly.Blocks["m2.blur"] = {
   init: function () {
     this.appendDummyInput("ROW")
-      .appendField("blur / sharpen")
-      .appendField("blur radius")
-      .appendField(new (Blockly as any).FieldNumber(0, 0, 50, 0.5), "BLUR")
-      .appendField("sharpen amount")
+      .appendField("blur image")
+      .appendField("radius")
+      .appendField(new (Blockly as any).FieldNumber(0, 0, 50, 0.5), "BLUR");
+    setStatement(this);
+    this.setColour(C_VIOLET);
+    appendInfo(
+      this,
+      "Smooths the image and can reduce noise. Small values usually work best.",
+      "ROW",
+      "Blur"
+    );
+  },
+};
+
+// Sharpen
+Blockly.Blocks["m2.sharpen"] = {
+  init: function () {
+    this.appendDummyInput("ROW")
+      .appendField("sharpen image")
+      .appendField("amount")
       .appendField(new (Blockly as any).FieldNumber(0, 0, 50, 0.1), "SHARP");
     setStatement(this);
     this.setColour(C_VIOLET);
     appendInfo(
       this,
-      "Blur smooths details, and sharpen makes edges crisper. Try small changes first.",
+      "Makes edges and details crisper. Too much can make the image look harsh, so start small.",
       "ROW",
-      "Blur & Sharpen"
+      "Sharpen"
     );
   },
 };
@@ -754,7 +786,7 @@ const C_AMBER4 = 40;  // Evaluation
     this.setColour(C_PURPLE);
     appendInfo(
       this,
-      "Tells Baymax to switch to a previously saved model before training, evaluating, or predicting.",
+      "Tells Neuro to switch to a previously saved model before training, evaluating, or predicting.",
       "ROW",
       "Use saved model"
     );
@@ -845,8 +877,10 @@ pythonGenerator.forBlock["image.to_grayscale_preview"] = () => "# image.to_grays
 pythonGenerator.forBlock["m2.resize"] = () => "# m2.resize\n";
 pythonGenerator.forBlock["m2.crop_center"] = () => "# m2.crop_center\n";
 pythonGenerator.forBlock["m2.pad"] = () => "# m2.pad\n";
-pythonGenerator.forBlock["m2.brightness_contrast"] = () => "# m2.brightness_contrast\n";
-pythonGenerator.forBlock["m2.blur_sharpen"] = () => "# m2.blur_sharpen\n";
+pythonGenerator.forBlock["m2.brightness"] = () => "# m2.brightness\n";
+pythonGenerator.forBlock["m2.contrast"] = () => "# m2.contrast\n";
+pythonGenerator.forBlock["m2.blur"] = () => "# m2.blur\n";
+pythonGenerator.forBlock["m2.sharpen"] = () => "# m2.sharpen\n";
 pythonGenerator.forBlock["m2.edges"] = () => "# m2.edges\n";
 pythonGenerator.forBlock["m2.to_grayscale"] = () => "# m2.to_grayscale\n";
 pythonGenerator.forBlock["m2.normalize"] = () => "# m2.normalize\n";
@@ -869,4 +903,3 @@ pythonGenerator.forBlock["m4.eval_test"] = () => "# m4.eval_test\n";
 pythonGenerator.forBlock["m4.predict_sample"] = () => "# m4.predict_sample\n";
 pythonGenerator.forBlock["m4.model_save"] = () => "# m4.model_save\n";
 pythonGenerator.forBlock["m4.model_load"] = () => "# m4.model_load\n";
-

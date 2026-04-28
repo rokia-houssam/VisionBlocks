@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { WorkspaceSvg, Block as BlocklyBlock } from "blockly";
 import { Blockly, setDatasetOptions } from "@/lib/blockly";
-import { DarkTheme, LightTheme } from "@/lib/blockly/theme";
+import { DarkTheme } from "@/lib/blockly/theme";
 import { toolboxJsonModule2 } from "@/components/toolboxModule2";
 
 import OutputPanel, { type LogItem } from "@/components/OutputPanel";
@@ -121,17 +121,31 @@ function blocksToOps(first: BlocklyBlock | null): OpSpec[] {
           b: Number(b.getFieldValue("B") || 0),
         } as any);
         break;
-      case "m2.brightness_contrast":
+      case "m2.brightness":
         ops.push({
           type: "brightness_contrast",
           b: Number(b.getFieldValue("B") || 0),
+          c: 0,
+        } as any);
+        break;
+      case "m2.contrast":
+        ops.push({
+          type: "brightness_contrast",
+          b: 0,
           c: Number(b.getFieldValue("C") || 0),
         } as any);
         break;
-      case "m2.blur_sharpen":
+      case "m2.blur":
         ops.push({
           type: "blur_sharpen",
           blur: Number(b.getFieldValue("BLUR") || 0),
+          sharp: 0,
+        } as any);
+        break;
+      case "m2.sharpen":
+        ops.push({
+          type: "blur_sharpen",
+          blur: 0,
           sharp: Number(b.getFieldValue("SHARP") || 0),
         } as any);
         break;
@@ -221,7 +235,7 @@ function pickLine(options: string[], key: string): string {
 /* ----------------- Stage target ops helper ----------------- */
 /**
  * Build the ops used to generate the TARGET image.
- * For Stage 3 we force a true 150×150 resize AND 150×150 pad
+ * For Stage 2 we force a true 150×150 resize AND 150×150 pad
  * so the visual goal always shows a clean square frame.
  */
 function buildTargetOpsForStage(stage: StageConfig): OpSpec[] | undefined {
@@ -230,7 +244,7 @@ function buildTargetOpsForStage(stage: StageConfig): OpSpec[] | undefined {
   const stageKey = String(stage.id);
   const base = stage.targetOps.map((op) => ({ ...(op as any) })) as OpSpec[];
 
-  if (stageKey === "3") {
+  if (stageKey === "2") {
     let hasResize = false;
     let hasPad = false;
 
@@ -307,7 +321,13 @@ function paramMismatch(block: BlocklyBlock | null, spec?: OpSpec): boolean {
 
 /* ----------------- Component ----------------- */
 
-export default function StageRunner({ stageId }: { stageId: string }) {
+export default function StageRunner({
+  stageId,
+  moduleContext = "module2",
+}: {
+  stageId: string;
+  moduleContext?: "module2" | "module3";
+}) {
   const router = useRouter();
 
   const stage: StageConfig | undefined = useMemo(
@@ -320,6 +340,29 @@ export default function StageRunner({ stageId }: { stageId: string }) {
     [stageId]
   );
   const nextStage = currentIndex >= 0 ? module2Stages[currentIndex + 1] : undefined;
+  const isBonusStage = String(stageId) === "bonus";
+  const isModule3PreprocessChallenge =
+    moduleContext === "module3" && String(stageId) === "challenge-preprocess";
+  const nextTitle = isModule3PreprocessChallenge
+    ? "Go to Challenge 2: Fix the Architecture"
+    : isBonusStage
+      ? "Go to Stage 4: Build the Full Architecture"
+      : nextStage
+        ? `Go to Stage ${nextStage.id}: ${nextStage.title}`
+        : "Finish Module";
+  const nextButtonLabel = isModule3PreprocessChallenge
+    ? "Next Challenge"
+    : isBonusStage
+      ? "Next Stage"
+      : nextStage
+        ? "Next Stage"
+        : "Finish Module";
+  const moduleLabel = moduleContext === "module3" ? "Module 3" : "Module 2";
+  const moduleShortLabel = moduleContext === "module3" ? "M3" : "M2";
+  const moduleTrackLabel =
+    moduleContext === "module3"
+      ? "Preprocessing challenge"
+      : "Image preprocessing";
 
   const blocklyDivRef = useRef<HTMLDivElement | null>(null);
   const workspaceRef = useRef<WorkspaceSvg | null>(null);
@@ -500,7 +543,7 @@ export default function StageRunner({ stageId }: { stageId: string }) {
     const ws = Blockly.inject(blocklyDivRef.current, {
       toolbox: toolboxJsonModule2,
       renderer: "zelos",
-      theme: LightTheme,
+      theme: DarkTheme,
       trashcan: true,
       scrollbars: true,
       zoom: { controls: true, wheel: true, startScale: 0.9 },
@@ -524,6 +567,59 @@ export default function StageRunner({ stageId }: { stageId: string }) {
       const next = (ds as any).nextConnection;
       if (next && smp.previousConnection) {
         next.connect(smp.previousConnection);
+      }
+
+      if (String(stage.id) === "challenge-preprocess") {
+        const gray = ws.newBlock("m2.to_grayscale");
+        gray.initSvg();
+        gray.render();
+
+        const brightness = ws.newBlock("m2.brightness");
+        brightness.initSvg();
+        brightness.render();
+
+        const contrast = ws.newBlock("m2.contrast");
+        contrast.initSvg();
+        contrast.render();
+
+        const blur = ws.newBlock("m2.blur");
+        blur.initSvg();
+        blur.render();
+
+        const sharpen = ws.newBlock("m2.sharpen");
+        sharpen.initSvg();
+        sharpen.render();
+
+        const resize = ws.newBlock("m2.resize");
+        resize.initSvg();
+        resize.render();
+
+        const pad = ws.newBlock("m2.pad");
+        pad.initSvg();
+        pad.render();
+
+        const smpNext = (smp as any).nextConnection;
+        if (smpNext && gray.previousConnection) {
+          smpNext.connect(gray.previousConnection);
+        }
+        if (gray.nextConnection && brightness.previousConnection) {
+          gray.nextConnection.connect(brightness.previousConnection);
+        }
+        if (brightness.nextConnection && contrast.previousConnection) {
+          brightness.nextConnection.connect(contrast.previousConnection);
+        }
+        if (contrast.nextConnection && blur.previousConnection) {
+          contrast.nextConnection.connect(blur.previousConnection);
+        }
+        if (blur.nextConnection && sharpen.previousConnection) {
+          blur.nextConnection.connect(sharpen.previousConnection);
+        }
+        if (sharpen.nextConnection && resize.previousConnection) {
+          sharpen.nextConnection.connect(resize.previousConnection);
+        }
+        if (resize.nextConnection && pad.previousConnection) {
+          resize.nextConnection.connect(pad.previousConnection);
+        }
       }
     } else {
       const ds = ws.newBlock("dataset.select");
@@ -1066,17 +1162,21 @@ export default function StageRunner({ stageId }: { stageId: string }) {
     // Stage 2: gently warn about very strong edits
     if (stageKey === "2") {
       for (const b of allBlocks) {
-        if (b.type === "m2.brightness_contrast") {
-          const B = Number(b.getFieldValue("B") || 0);
-          const C = Number(b.getFieldValue("C") || 0);
-          if (Math.abs(B) >= 40 || Math.abs(C) >= 40) {
+        if (b.type === "m2.brightness" || b.type === "m2.contrast") {
+          const amount =
+            b.type === "m2.brightness"
+              ? Number(b.getFieldValue("B") || 0)
+              : Number(b.getFieldValue("C") || 0);
+          if (Math.abs(amount) >= 40) {
             hints.extremeBC = true;
           }
         }
-        if (b.type === "m2.blur_sharpen") {
-          const blur = Number(b.getFieldValue("BLUR") || 0);
-          const sharp = Number(b.getFieldValue("SHARP") || 0);
-          if (blur >= 4 || sharp >= 4) {
+        if (b.type === "m2.blur" || b.type === "m2.sharpen") {
+          const amount =
+            b.type === "m2.blur"
+              ? Number(b.getFieldValue("BLUR") || 0)
+              : Number(b.getFieldValue("SHARP") || 0);
+          if (amount >= 4) {
             hints.extremeBlurSharp = true;
           }
         }
@@ -1155,6 +1255,11 @@ export default function StageRunner({ stageId }: { stageId: string }) {
   function labelForType(type: string): string {
     if (type === "dataset.select") return "use dataset";
     if (type === "dataset.sample_image") return "get sample image";
+    if (type === "m2.to_grayscale") return "convert to grayscale";
+    if (type === "m2.brightness") return "adjust brightness";
+    if (type === "m2.contrast") return "adjust contrast";
+    if (type === "m2.blur") return "blur image";
+    if (type === "m2.sharpen") return "sharpen image";
     return type.replace("m2.", "").replaceAll("_", " ");
   }
 
@@ -1614,7 +1719,7 @@ function updateBaymaxFromChecklist(
 
           if (!allOk) {
             lines.push(
-              "• Some preprocessing steps are missing, out of order, or have settings that don’t match this stage’s goal. Compare your output to the target image and follow Baymax’s hints. For example, stages that resize and pad want both at 150×150, and Stage 4 wants normalize in the 0–1 mode."
+              "• Some preprocessing steps are missing, out of order, or have settings that don’t match this stage’s goal. Compare your output to the target image and follow Neuro's hints. For example, stages that resize and pad want both at 150×150, and Stage 4 wants normalize in the 0–1 mode."
             );
           }
         }
@@ -1753,7 +1858,7 @@ function updateBaymaxFromChecklist(
         setSubmitTitle("Keep tuning this stage");
         if (lines.length === 0) {
           lines.push(
-            "• Some core steps for this stage are still missing or out of order. Check Baymax’s hints on the right and tweak your chain."
+            "• Some core steps for this stage are still missing or out of order. Check Neuro's hints on the right and tweak your chain."
           );
         }
         setSubmitLines(lines);
@@ -1797,7 +1902,7 @@ function updateBaymaxFromChecklist(
 
   /* ---------- Navigation helpers ---------- */
   function goModuleHome() {
-    router.push("/module2");
+    router.push(moduleContext === "module3" ? "/module3" : "/module2");
   }
 
   function goHome() {
@@ -1805,8 +1910,14 @@ function updateBaymaxFromChecklist(
   }
 
   function goNext() {
-    if (nextStage) {
+    if (isModule3PreprocessChallenge) {
+      router.push("/module3/2");
+    } else if (isBonusStage) {
+      router.push("/module2/4");
+    } else if (nextStage) {
       router.push(`/module2/${nextStage.id}`);
+    } else if (moduleContext === "module3") {
+      router.push("/module3");
     } else {
       router.push("/module2");
     }
@@ -1825,44 +1936,46 @@ function updateBaymaxFromChecklist(
   if (!stage) return <div className="p-6 text-red-600">Stage not found.</div>;
 
   return (
-    <div className="h-screen w-screen bg-[#E3E7F5] overflow-hidden">
-      {/* Top nav – styled like Module 1’s, but for Module 2 */}
-      <header className="fixed top-0 left-0 right-0 z-20 backdrop-blur-xl bg-white/70 border-b border-white/60 shadow-sm">
+    <div className="relative h-screen w-screen overflow-hidden animated-bg">
+      <div className="pointer-events-none absolute inset-0 neural-grid opacity-70" />
+      <div className="pointer-events-none absolute inset-0 neural-connections opacity-55" />
+      <div className="pointer-events-none absolute left-[10%] top-24 h-44 w-44 rounded-full bg-cyan-400/15 blur-3xl" />
+      <div className="pointer-events-none absolute right-[12%] top-40 h-52 w-52 rounded-full bg-indigo-500/15 blur-3xl" />
+      <div className="pointer-events-none absolute bottom-10 left-1/3 h-56 w-56 rounded-full bg-fuchsia-500/10 blur-3xl" />
+
+      <header className="fixed top-0 left-0 right-0 z-20 border-b border-cyan-400/15 bg-slate-950/45 backdrop-blur-xl shadow-[0_12px_40px_rgba(2,6,23,0.45)]">
         <div className="max-w-[1400px] mx-auto px-5 h-16 flex items-center justify-between">
           <div className="flex items-baseline gap-2">
-            <span className="text-lg font-semibold text-slate-900">VisionBlocks</span>
-            <span className="text-xs text-slate-500">
-              Module 2 · Image preprocessing · {stage.title}
+            <span className="text-lg font-semibold text-slate-100">TeamBlock AI</span>
+            <span className="text-xs text-slate-400">
+              {moduleLabel} · {moduleTrackLabel} · {stage.title}
             </span>
           </div>
           <div className="flex items-center gap-3">
-            {/* Home button */}
             <button
               onClick={goHome}
-              className="px-3 py-1.5 rounded-full border border-slate-300 bg-white/80 text-xs font-medium text-slate-700 hover:border-sky-400 hover:text-sky-600 hover:shadow-[0_0_0_1px_rgba(56,189,248,0.45)] transition"
+              className="px-3 py-1.5 rounded-full border border-cyan-400/20 bg-slate-900/70 text-xs font-medium text-slate-200 transition hover:border-cyan-300/40 hover:text-cyan-200"
             >
               Home
             </button>
 
-            {/* Module 2 main page */}
             <button
               onClick={goModuleHome}
-              className="px-3 py-1.5 rounded-full border border-slate-300 bg-white/80 text-xs font-medium text-slate-700 hover:border-sky-400 hover:text-sky-600 hover:shadow-[0_0_0_1px_rgba(56,189,248,0.45)] transition"
+              className="px-3 py-1.5 rounded-full bg-cyan-400 text-xs font-semibold text-slate-950 shadow-[0_0_20px_rgba(34,211,238,0.35)] transition hover:bg-cyan-300"
             >
-              Module 2
+              {moduleShortLabel}
             </button>
 
-            {/* Submit & Run (neon-ish green) */}
             <button
               onClick={() => {
                 if (!running) run();
               }}
               disabled={running}
-              className={`relative px-4 py-1.5 rounded-full text-sm font-semibold text-white shadow-md transition
+              className={`relative px-4 py-1.5 rounded-full text-sm font-semibold text-slate-950 shadow-md transition
                 ${
                   running
-                    ? "bg-emerald-500/70 cursor-not-allowed"
-                    : "bg-emerald-500 hover:bg-emerald-400 hover:shadow-[0_0_18px_rgba(16,185,129,0.75)]"
+                    ? "bg-emerald-400/70 cursor-not-allowed"
+                    : "bg-emerald-400 hover:bg-emerald-300 hover:shadow-[0_0_18px_rgba(16,185,129,0.75)]"
                 }`}
             >
               <span className="relative z-10">
@@ -1873,52 +1986,45 @@ function updateBaymaxFromChecklist(
               )}
             </button>
 
-            {/* Next Stage */}
             <button
               onClick={goNext}
               disabled={!canGoNext}
               className={`px-4 py-1.5 rounded-full border text-sm font-medium transition
                 ${
                   canGoNext
-                    ? "border-sky-400 bg-white/85 text-sky-700 hover:bg-sky-50 hover:shadow-[0_0_0_1px_rgba(56,189,248,0.55)]"
-                    : "border-slate-300 bg-white/60 text-slate-400 cursor-not-allowed"
+                    ? "border-cyan-400/30 bg-slate-900/80 text-cyan-300 hover:border-cyan-300/50 hover:text-cyan-200"
+                    : "border-slate-800 bg-slate-900/70 text-slate-500 cursor-not-allowed"
                 }`}
               title={
                 canGoNext
-                  ? nextStage
-                    ? `Go to Stage ${nextStage.id}: ${nextStage.title}`
-                    : "Finish Module"
+                  ? nextTitle
                   : "Complete this stage to unlock the next one"
               }
             >
-              {nextStage ? "Next Stage" : "Finish Module"}
+              {nextButtonLabel}
             </button>
           </div>
         </div>
       </header>
 
-      {/* Main layout (like Module 1) */}
-      <div className="pt-20 h-full">
+      <div className="relative z-10 pt-20 h-full">
         <div
           className="max-w-[1400px] mx-auto px-4 h-[calc(100vh-5rem)] grid gap-4"
           style={{ gridTemplateColumns: `minmax(0, 1.9fr) minmax(0, 1.2fr)` }}
         >
-          {/* LEFT: Blockly workspace */}
-          <div className="h-full min-h-0 rounded-3xl bg-white shadow-[0_22px_60px_rgba(15,23,42,0.25)] border border-white/70 overflow-hidden">
+          <div className="h-full min-h-0 rounded-3xl border border-cyan-400/15 bg-[linear-gradient(180deg,rgba(15,23,42,0.86)_0%,rgba(10,18,36,0.92)_100%)] shadow-[0_22px_60px_rgba(2,6,23,0.45)] overflow-hidden">
             <div ref={blocklyDivRef} className="w-full h-full min-h-0" />
           </div>
 
-          {/* RIGHT: Baymax + target + output */}
-          <div className="h-full min-h-0 rounded-3xl border border-white/80 bg-gradient-to-b from-white/90 to-[#E0E5F4] shadow-[0_18px_45px_rgba(15,23,42,0.22)] flex flex-col">
+          <div className="h-full min-h-0 rounded-3xl border border-cyan-400/15 bg-[linear-gradient(180deg,rgba(15,23,42,0.88)_0%,rgba(9,15,30,0.95)_100%)] shadow-[0_18px_45px_rgba(2,6,23,0.4)] flex flex-col">
             <div className="flex flex-col min-h-0 px-4 py-4 gap-4">
-              {/* Top row: stage blocks chip + help button */}
               <div className="flex items-center justify-between mb-1">
                 <div
                   className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold border shadow-sm transition-colors
                   ${
                     stageProgress.done >= stageProgress.total && stageProgress.total > 0
-                      ? "bg-emerald-100 border-emerald-400 text-emerald-700"
-                      : "bg-amber-50 border-amber-300 text-amber-700"
+                      ? "bg-emerald-400/12 border-emerald-400/30 text-emerald-300"
+                      : "bg-amber-400/10 border-amber-400/30 text-amber-300"
                   }`}
                 >
                   <span>Stage blocks:</span>
@@ -1936,7 +2042,7 @@ function updateBaymaxFromChecklist(
                       setInfoOpen(true);
                     }
                   }}
-                  className="h-8 w-8 rounded-full flex items-center justify-center border border-slate-200 text-sm text-slate-700 bg-white/80 hover:bg-slate-50 transition"
+                  className="h-8 w-8 rounded-full flex items-center justify-center border border-cyan-400/15 text-sm text-slate-200 bg-slate-900/80 hover:border-cyan-300/40 hover:text-cyan-200 transition"
                   title="What does this stage teach?"
                 >
                   ?
@@ -1953,27 +2059,24 @@ function updateBaymaxFromChecklist(
                   line={baymax}
                   mood={baymaxMood}
                   typing={baymaxTyping}
-                  dark={false}
+                  dark={true}
                 />
               </div>
 
-              {/* Target vs current (pipeline stages only) */}
               {stage.type === "pipeline" && (
                 <TargetPanel
                   targetSrc={targetSrc}
                   currentSrc={currentSrc}
-                  dark={false}
+                  dark={true}
                 />
               )}
 
-              {/* Output panel */}
               <div className="flex-1 min-h-0">
-                <OutputPanel logs={logs} onClear={() => setLogs([])} dark={false} />
+                <OutputPanel logs={logs} onClear={() => setLogs([])} dark={true} />
               </div>
 
-              {/* Hidden checklist – used logically but not shown */}
               <div className="hidden">
-                <MissionChecklistStage items={checkItems} dark={false} />
+                <MissionChecklistStage items={checkItems} dark={true} />
               </div>
             </div>
           </div>
@@ -1985,7 +2088,7 @@ function updateBaymaxFromChecklist(
         open={infoOpen}
         title={infoTitle}
         text={infoText}
-        dark={false}
+        dark={true}
         onClose={() => setInfoOpen(false)}
       />
 
@@ -1993,11 +2096,56 @@ function updateBaymaxFromChecklist(
       <SubmissionModal
         open={submitOpen}
         onClose={() => setSubmitOpen(false)}
-        dark={false}
+        dark={true}
         title={submitTitle}
         lines={submitLines}
         success={submitSuccess}
       />
+
+      <style jsx global>{`
+        .animated-bg {
+          background:
+            radial-gradient(circle at 18% 20%, rgba(34, 211, 238, 0.18), transparent 32%),
+            radial-gradient(circle at 80% 18%, rgba(129, 140, 248, 0.2), transparent 28%),
+            radial-gradient(circle at 58% 78%, rgba(217, 70, 239, 0.14), transparent 34%),
+            linear-gradient(160deg, #020617 0%, #08111f 42%, #0f172a 100%);
+          background-size: 200% 200%;
+          animation: hueShift 18s ease-in-out infinite alternate;
+        }
+
+        .neural-grid {
+          background-image:
+            linear-gradient(rgba(56, 189, 248, 0.08) 1px, transparent 1px),
+            linear-gradient(90deg, rgba(56, 189, 248, 0.08) 1px, transparent 1px);
+          background-size: 72px 72px;
+          mask-image: radial-gradient(circle at center, black 55%, transparent 100%);
+        }
+
+        .neural-connections {
+          background-image:
+            radial-gradient(circle at 15% 20%, rgba(103, 232, 249, 0.85) 0 2px, transparent 3px),
+            radial-gradient(circle at 35% 42%, rgba(165, 180, 252, 0.75) 0 2px, transparent 3px),
+            radial-gradient(circle at 62% 28%, rgba(103, 232, 249, 0.8) 0 2px, transparent 3px),
+            radial-gradient(circle at 78% 54%, rgba(217, 70, 239, 0.75) 0 2px, transparent 3px),
+            radial-gradient(circle at 48% 70%, rgba(103, 232, 249, 0.65) 0 2px, transparent 3px),
+            linear-gradient(115deg, transparent 24%, rgba(56, 189, 248, 0.12) 25%, transparent 26%),
+            linear-gradient(145deg, transparent 48%, rgba(129, 140, 248, 0.12) 49%, transparent 50%),
+            linear-gradient(90deg, transparent 62%, rgba(217, 70, 239, 0.1) 63%, transparent 64%);
+          mix-blend-mode: screen;
+        }
+
+        @keyframes hueShift {
+          0% {
+            background-position: 0% 30%;
+          }
+          50% {
+            background-position: 50% 70%;
+          }
+          100% {
+            background-position: 100% 40%;
+          }
+        }
+      `}</style>
     </div>
   );
 }

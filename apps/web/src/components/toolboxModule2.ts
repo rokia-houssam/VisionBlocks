@@ -30,8 +30,10 @@ export const toolboxJsonModule2 = {
       contents: [
         { kind: "block", type: "m2.resize" },
         { kind: "block", type: "m2.pad" },
-        { kind: "block", type: "m2.brightness_contrast" },
-        { kind: "block", type: "m2.blur_sharpen" },
+        { kind: "block", type: "m2.brightness" },
+        { kind: "block", type: "m2.contrast" },
+        { kind: "block", type: "m2.blur" },
+        { kind: "block", type: "m2.sharpen" },
         { kind: "block", type: "m2.edges" },        // edge detection
         { kind: "block", type: "m2.to_grayscale" }, // actual transform
         { kind: "block", type: "m2.normalize" },

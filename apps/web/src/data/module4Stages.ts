@@ -50,63 +50,82 @@ export type StageConfig = {
 
 export const module4Stages: StageConfig[] = [
   // ────────────────────────────────────────────────
-  // STAGE 1 – Split the dataset
+  // STAGE 1 – Continue the missing layer
   // ────────────────────────────────────────────────
   {
     id: 1,
-    title: "Stage 1: Train / Test Split",
-    type: "split",
+    title: "Level 1: Continue the Missing Layer",
+    type: "model_build",
     intro: [
-      "Create a train/test split so the model can learn from one part of the data and be checked on another.",
-      "You’ll choose a dataset, inspect its classes, then decide what percentage goes into training vs testing.",
+      "A small neural network has already been started for you, but one important layer is missing.",
+      "Your job is to spot the missing step in the architecture, place the correct block in sequence, and finish the short model flow.",
     ],
     help: {
-      title: "Why do we split the data?",
+      title: "How do I continue a partial architecture?",
       text: `
-    When we train a model, we don’t want to test it on the exact same pictures it practiced on. That would only tell us how well it memorised, not how well it understands.
+    This level is about reading the shape of a neural network and completing what comes next.
 
-    • Train split: the pictures the model actually practices on.
-    • Test split: new pictures the model never sees during training, used at the very end to check how well it generalises.
-    • Split ratio: controls how much goes to training vs testing (for example 80% train, 20% test).
+    • Convolution layer: looks for patterns like edges and simple shapes.
+    • Pooling layer: shrinks the feature maps so the model keeps the important patterns while reducing detail.
+    • Dense layer: takes the learned features at the end and helps produce the final decision.
 
-    In this stage you connect the “use dataset”, “set split ratio”, and “apply split” blocks so every later stage knows which images are for training and which are for testing.
+    In this level, the model begins with:
+    use dataset → start new model → conv layer → ? → dense layer → model summary
+
+    The missing part is the pooling step. Drag the pooling block into the gap so the architecture flows correctly from feature extraction to decision making.
     `.trim(),
     },
-    requiredBlocks: ["dataset.select", "m3.set_split_ratio", "m3.apply_split"],
-    expectedOrder: ["dataset.select", "m3.set_split_ratio", "m3.apply_split"],
+    requiredBlocks: [
+      "dataset.select",
+      "m4.model_init",
+      "m4.layer_conv2d",
+      "m4.layer_pool",
+      "m4.layer_dense",
+      "m4.model_summary",
+    ],
+    expectedOrder: [
+      "dataset.select",
+      "m4.model_init",
+      "m4.layer_conv2d",
+      "m4.layer_pool",
+      "m4.layer_dense",
+      "m4.model_summary",
+    ],
+    minConvLayers: 1,
+    minPoolLayers: 1,
+    minDenseLayers: 1,
     requiresSplit: false,
   },
 
   // ────────────────────────────────────────────────
-  // STAGE 2 – Build the model
+  // STAGE 2 – Fix the architecture
   // ────────────────────────────────────────────────
   {
     id: 2,
-    title: "Stage 2: Build a CNN model",
+    title: "Level 2: Fix the Architecture",
     type: "model_build",
     intro: [
-      "Design a simple convolutional neural network (CNN) using blocks: start a new model, add conv and pooling layers, then finish with dense layers.",
-      "Your model will read the preprocessed images and output one score per class.",
+      "This time the architecture already contains the needed blocks, but they are arranged in the wrong order.",
+      "Your job is to inspect the short network, detect the structural mistake, and rearrange the blocks so the model flow makes sense.",
     ],
     help: {
-      title: "How is the model structured?",
+      title: "How do I repair a broken architecture?",
       text: `
-    A convolutional neural network (CNN) is like a small factory that turns an image into a decision, one step at a time.
+    This level is not about adding a missing block. It is about spotting a wrong sequence and fixing it.
 
-    • Convolution layers: look at small patches of the image and learn simple patterns, like edges, corners, or small shapes. Later conv layers can combine those into more complex patterns.
-    • Pooling layers: gently shrink the image so the model keeps the important patterns but ignores tiny details and noise. This also makes the model faster and less likely to overfit.
-    • Dense layers: sit at the end. They take all the features found so far and mix them to make a final decision about the class of the picture.
+    • Convolution should come before dense, because the model first learns visual features from the image.
+    • Pooling should come after convolution, because it shrinks and cleans up the feature maps.
+    • Dense layers should come later, after the image features have already been extracted.
 
-    A very common CNN shape is: one or more pairs of “conv → pool” layers, then one or more dense layers at the end. For example: 
-    conv → pool → conv → pool → dense → dense.
+    In this level, the short network is intentionally broken:
+    use dataset → start new model → dense layer → conv layer → pooling layer → model summary
 
-    In this stage you will: reuse the split from Stage 1, start a new model with the model_init block, add at least one conv + pool pair, then one or more dense layers, and finally the model_summary block to see the structure you built.
+    Rearrange the blocks into the correct CNN flow:
+    use dataset → start new model → conv layer → pooling layer → dense layer → model summary
     `.trim(),
     },
     requiredBlocks: [
       "dataset.select",
-      "m3.set_split_ratio",
-      "m3.apply_split",
       "m4.model_init",
       "m4.layer_conv2d",
       "m4.layer_pool",
@@ -115,8 +134,6 @@ export const module4Stages: StageConfig[] = [
     ],
     expectedOrder: [
       "dataset.select",
-      "m3.set_split_ratio",
-      "m3.apply_split",
       "m4.model_init",
       "m4.layer_conv2d",
       "m4.layer_pool",
@@ -126,28 +143,45 @@ export const module4Stages: StageConfig[] = [
     minConvLayers: 1,
     minPoolLayers: 1,
     minDenseLayers: 1,
-    requiresSplit: true,
+    requiresSplit: false,
   },
 
   // ────────────────────────────────────────────────
-  // STAGE 3 – Train the model
+  // STAGE 3 – Build the full architecture
   // ────────────────────────────────────────────────
   {
     id: 3,
-    title: "Stage 3: Train the model",
-    type: "train",
+    title: "Level 3: Build the Full Architecture",
+    type: "eval_predict",
     intro: [
-      "Configure how the model trains (epochs, batch size, learning rate) and start the training loop.",
-      "You’ll see how loss and accuracy change over time as the model learns from the TRAIN split.",
+      "This final level asks you to build the full neural-network workflow, not just the architecture.",
+      "That means creating the split, building a larger CNN, training it, then evaluating it and trying a prediction.",
     ],
     help: {
-      title: "What happens during training?",
+      title: "What should the full neural-network workflow look like?",
       text: `
-    Training is the model’s practice session. It sees many labelled images and slowly adjusts itself so it makes fewer mistakes.
+    This final level combines the whole story into one pipeline.
 
-    • Epochs: how many times the model loops over the entire training set. More epochs = more practice, but too many can lead to overfitting.
+    • Split first: separate the dataset into training and testing examples.
+    • Convolution layers learn image features such as edges, corners, textures, and shapes.
+    • Pooling layers reduce the size of those feature maps so the model focuses on the strongest patterns.
+    • Dense layers sit near the end and combine all learned features into a final decision.
+    • Training teaches the model by adjusting it over many passes through the training data.
+    • Evaluation checks how well the trained model performs on the test data.
+    • Prediction lets you inspect what the model says for one sample image.
 
-    In this stage you keep your model structure the same, then use the training setup and start training blocks. The model will look at the TRAIN split only, and you’ll see accuracy and loss change as it learns.
+    In this final level, aim for a full flow such as:
+    use dataset → set split ratio → apply split → start new model → conv → pool → conv → pool → dense → dense → model summary → training setup → start training → evaluate on test set → get sample image → predict current sample
+
+    That means this level should include:
+    • the split blocks
+    • at least 2 convolution layers
+    • at least 2 pooling layers
+    • at least 2 dense layers
+    • training blocks
+    • evaluation and prediction blocks
+
+    The idea is to practice the complete pipeline from data preparation all the way to final prediction.
     `.trim(),
     },
     requiredBlocks: [
@@ -161,6 +195,9 @@ export const module4Stages: StageConfig[] = [
       "m4.model_summary",
       "m4.train_hparams",
       "m4.train_start",
+      "m4.eval_test",
+      "dataset.sample_image",
+      "m4.predict_sample",
     ],
     expectedOrder: [
       "dataset.select",
@@ -173,12 +210,15 @@ export const module4Stages: StageConfig[] = [
       "m4.model_summary",
       "m4.train_hparams",
       "m4.train_start",
+      "m4.eval_test",
+      "dataset.sample_image",
+      "m4.predict_sample",
     ],
-    minConvLayers: 1,
-    minPoolLayers: 1,
-    minDenseLayers: 1,
+    minConvLayers: 2,
+    minPoolLayers: 2,
+    minDenseLayers: 2,
     requiresSplit: true,
-    requiresTrainedModel: false, // this stage *creates* the trained model
+    requiresTrainedModel: true,
   },
 
   // ────────────────────────────────────────────────

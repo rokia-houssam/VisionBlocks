@@ -15,7 +15,7 @@ export default function BaymaxPanel({
 }) {
   const titleCls = dark ? "text-neutral-100" : "text-slate-900";
 
-  let bubbleBase =
+  const bubbleBase =
     "rounded-2xl px-4 py-3 border text-sm leading-relaxed shadow-md text-center transition-all";
   let bubbleTheme = "";
   let bubbleAnim = "";
@@ -64,20 +64,18 @@ export default function BaymaxPanel({
     }
   }
 
-  const hintCls = dark ? "text-neutral-400" : "text-slate-500";
-
   return (
     <div className="flex flex-col gap-3">
       {/* Heading */}
-      <h2 className={`text-sm font-semibold tracking-wide ${titleCls}`}>Baymax</h2>
+      <h2 className={`text-sm font-semibold tracking-wide ${titleCls}`}>Neuro</h2>
 
       {/* Avatar + speech inline in panel */}
       <div className="flex items-center gap-3">
-        {/* Baymax avatar */}
+        {/* Neuro avatar */}
         <div className="shrink-0 flex items-center justify-center">
           <img
-            src="/baymax.png"
-            alt="Baymax"
+            src="/Neuro.png"
+            alt="Neuro"
             className="w-20 h-20 object-contain select-none drop-shadow-xl"
             draggable={false}
             onError={(e) => {
@@ -87,7 +85,7 @@ export default function BaymaxPanel({
                   `<svg xmlns='http://www.w3.org/2000/svg' width='128' height='128'>
                      <rect width='100%' height='100%' fill='#E5E7EB'/>
                      <text x='50%' y='50%' dominant-baseline='middle' text-anchor='middle'
-                           font-size='11' fill='#6B7280'>Add /public/baymax.png</text>
+                           font-size='11' fill='#6B7280'>Add /public/Neuro.png</text>
                    </svg>`
                 );
             }}
