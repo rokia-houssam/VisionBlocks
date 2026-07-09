@@ -784,7 +784,7 @@ function pipelineNextStepHintM4(): string | null {
           ? expLabels[0]
           : expLabels.slice(0, -1).join(" or ") + " or " + expLabels.slice(-1);
 
-      return `I’m reading your blocks from top to bottom. After ${prevLabel} I was expecting ${expLabel}, but I see ${actLabel} instead. Try moving ${expLabel} into this spot and sliding ${actLabel} further down.`;
+      return `Check the step after ${prevLabel}. ${actLabel} appears too early. Think about which kind of block should happen before it in a sensible workflow.`;
     }
   }
 
@@ -816,7 +816,7 @@ function updateBaymaxFromChecklist(
 
   if (total === 0) {
     setBaymaxState(
-      "Drag in the blocks for this mission and connect them in one chain under the dataset block.",
+      "Add the required blocks and connect them in one chain under the dataset block.",
       "hint",
       false
     );
@@ -834,8 +834,8 @@ function updateBaymaxFromChecklist(
     // Fallback (should rarely happen)
     const labels = wrong.map((w) => w.label).join(", ");
     const lines = [
-      `Some blocks are in the right chain but in the wrong order: ${labels}. Follow the “split → model → train → evaluate → predict” story from top to bottom.`,
-      `Your pipeline has all the right ingredients, but they’re shuffled. Reorder the blocks so each step feeds into the next one logically.`,
+      `Some blocks are in the wrong order: ${labels}. Think about the overall story: prepare the data, build the model, let it learn, then check how it performs.`,
+      `Your pipeline has the right blocks, but they are shuffled. Ask what each step needs before it can happen.`,
     ];
     setBaymaxState(
       pickLine(lines, stageKey + "-wrong-fallback"),
@@ -851,42 +851,42 @@ function updateBaymaxFromChecklist(
 
     const linesByStage: Record<string, string[]> = {
       split: [
-        `We still need the split steps: ${names}. Place them right after “use dataset”.`,
-        "This stage wants a clean split pipeline: use dataset → set split ratio → apply split. At least one of those is still missing from the chain.",
+        `We still need part of the dataset preparation flow: ${names}. Think about what should happen before any model work begins.`,
+        "Before training anything, the dataset usually needs to be divided in a sensible way. Which part of that preparation is still missing?",
       ],
       model_build:
         String(s.id) === "1"
           ? [
-              `Your partial architecture still needs: ${names}. Look for the missing step between convolution and dense.`,
-              "This level is a short repair mission. The correct flow is: use dataset → start new model → conv → pool → dense → model summary.",
+              `Your partial architecture is still incomplete: ${names}.`,
+              "Think about how features are usually extracted before final decisions are made.",
             ]
           : String(s.id) === "2"
             ? [
-                `The architecture is still misarranged. Reorder these blocks correctly: ${names}.`,
-                "This level is about fixing a wrong sequence. The correct short flow is: use dataset → start new model → conv → pool → dense → model summary.",
+                `The architecture is still not flowing logically: ${names}.`,
+                "Think about how features are usually extracted before final decisions are made.",
               ]
           : [
-              `Your model sketch is incomplete. Add the missing model blocks: ${names}.`,
-              "For model building we expect: start new model → conv → pool → dense → model summary.",
+              `Your model sketch is still missing something important: ${names}.`,
+              "Ask which kinds of layers should come earlier for feature extraction and which ones should appear later for decisions.",
             ],
       train: [
-        `The training pipeline is missing. You should add the training blocks after the model summary.`,
-        "Training needs the training setup and start training blocks connected after the model.",
+        `The training part is still incomplete. Think about what must exist before the model can begin learning.`,
+        "Training usually begins only after its settings are prepared.",
       ],
       eval_predict:
         String(s.id) === "3"
           ? [
-              `The full workflow is still incomplete. Add or arrange these blocks: ${names}.`,
-              "For this final level, build the whole flow in order: split → model → train → evaluate → predict.",
+              `The full workflow is still incomplete: ${names}.`,
+              "Think of the full story from data preparation to final test on an example.",
             ]
           : [
-              `Evaluation/prediction is missing: ${names}. Those should come after training in the chain.`,
-              "Evaluation and prediction blocks should appear at the end: evaluate → get sample image → predict current sample.",
+              `The end of the workflow is still incomplete: ${names}.`,
+              "After learning, the model usually gets checked and then tried on an example. What is still missing from that ending?",
             ],
     };
 
     const stageLines = linesByStage[s.type] || [
-      `You’re still missing: ${names}. Add them into the main chain in their proper places.`,
+      `You’re still missing: ${names}. Think about where they belong in the overall workflow.`,
       "Some stage blocks are still missing from your pipeline. Use the ordering story in the stage text as a guide.",
     ];
 
@@ -902,37 +902,37 @@ function updateBaymaxFromChecklist(
   if (done === total && total > 0) {
     const completeByStage: Record<string, string[]> = {
       split: [
-        "Nice, you’ve built a proper split pipeline. Submit & Run will divide the dataset into train and test sets.",
-        "Split chain looks perfect: dataset → set split ratio → apply split. You’re ready to run it.",
+        "Good. Your split pipeline is correct and ready to run.",
+        "The split chain is correct: dataset, set split ratio, then apply split.",
       ],
       model_build:
         String(s.id) === "1"
           ? [
-              "Nice work. The missing pooling layer is in place and the short architecture now flows correctly.",
-              "This partial network is complete now: conv, pool, dense, and summary are all in the right order. You can build it now.",
+              "Good. The missing pooling layer is now in the correct place.",
+              "This short architecture is complete: conv, pool, dense, then summary.",
             ]
           : String(s.id) === "2"
             ? [
-                "Nice repair. The broken architecture is now back in a correct learning order.",
-                "You fixed the sequence well: convolution comes first, pooling follows, and dense comes after feature extraction.",
+                "Good repair. The architecture order is correct now.",
+                "You fixed the sequence: convolution first, pooling next, and dense after feature extraction.",
               ]
           : [
-              "Great, your model-building pipeline is in the right order. Submit & Run will build the model and show the summary.",
-              "Model sketch complete: conv, pool, dense, summary — all wired correctly. Time to build.",
+              "Good. Your model-building pipeline is in the right order.",
+              "Model sketch complete: conv, pool, dense, then summary.",
             ],
       train: [
-        "Your training pipeline is ready: model, training setup, and start training are all in sequence.",
-        "Training story checks out. Submit & Run will start training with your chosen hyperparameters.",
+        "Good. Your training pipeline is ready.",
+        "Training setup and start training are in the correct order.",
       ],
       eval_predict:
         String(s.id) === "3"
           ? [
-              "Excellent. You built the full pipeline: split, architecture, training, evaluation, and prediction are all in the right order.",
-              "This is the complete neural-network workflow. Neuro can now follow the whole story from dataset split to final sample prediction.",
+              "Excellent. You built the full pipeline in the correct order.",
+              "This workflow is complete: split, architecture, training, evaluation, then prediction.",
             ]
           : [
-              "Evaluation and prediction blocks are in the right order. Submit & Run to evaluate on the test set and try a prediction.",
-              "End-to-end evaluation pipeline looks good: evaluate → get sample image → predict current sample.",
+              "Good. Evaluation and prediction are in the right order.",
+              "End of the chain is correct: evaluate, get sample image, then predict current sample.",
             ],
     };
 
@@ -947,9 +947,9 @@ function updateBaymaxFromChecklist(
 
   // --- Fallback "nearly there" ---
   const lines = [
-    "You’re close. Follow the story from top to bottom: split the data, build the model, train it, then evaluate and predict.",
-    "Almost there. Compare your pipeline to the intended order: split → model → train → evaluate → predict.",
-    "You’re on the right track. If something feels off, think: what should happen immediately after this block?",
+    "You are close. Think about the story from prepared data to trained model to checked result.",
+    "Almost done. Compare the purpose of each block with the one before it and the one after it.",
+    "You are on the right track. Keep asking what each step depends on and what should naturally follow it.",
   ];
   setBaymaxState(
     pickLine(lines, stageKey + "-nearly-" + done),

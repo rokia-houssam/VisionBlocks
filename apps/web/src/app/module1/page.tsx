@@ -1,12 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   BookOpen,
   Brain,
   ArrowRight,
   PlayCircle,
+  PauseCircle,
   Layers3,
   Database,
   Target,
@@ -19,23 +20,28 @@ import {
 
 export default function Module1Page() {
   const router = useRouter();
-
-  const [videoWatched, setVideoWatched] = useState(false);
-  const [activePopup, setActivePopup] = useState<"video" | "summary" | "continue" | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [isVideoPlaying, setIsVideoPlaying] = useState(false);  const [activePopup, setActivePopup] = useState<"video" | "summary" | "continue" | null>(null);
 
   function handleWatchVideo() {
     setActivePopup("video");
   }
 
   function handleVideoComplete() {
-    setVideoWatched(true);
+    setIsVideoPlaying(false);
     setActivePopup("summary");
   }
 
-  function handleOpenSummary() {
-    setActivePopup("summary");
-  }
+  function toggleVideoPlayback() {
+    const video = videoRef.current;
+    if (!video) return;
 
+    if (video.paused) {
+      void video.play();
+    } else {
+      video.pause();
+    }
+  }
   function handleSummaryContinue() {
     setActivePopup("continue");
   }
@@ -107,7 +113,7 @@ export default function Module1Page() {
       <header className="fixed left-0 top-0 z-20 w-full border-b border-cyan-400/15 bg-slate-950/45 backdrop-blur-xl shadow-[0_12px_40px_rgba(2,6,23,0.45)]">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-6">
           <div className="flex items-center gap-2">
-            <span className="text-lg font-semibold text-slate-100">TeamBlock AI</span>
+            <span className="text-base font-semibold text-slate-100">TeamBlock AI</span>
             <span className="text-xs text-slate-400">
               Collaborative Platform for Neural Network Design
             </span>
@@ -150,7 +156,7 @@ export default function Module1Page() {
               <span>Start your first learning mission</span>
             </div>
 
-            <h1 className="max-w-5xl text-4xl font-extrabold leading-tight md:text-6xl">
+            <h1 className="max-w-5xl text-2xl font-extrabold leading-tight md:text-4xl">
               What is a Neural Network,
               <br />
               <span className="bg-gradient-to-r from-cyan-300 via-sky-300 to-fuchsia-300 bg-clip-text text-transparent">
@@ -158,13 +164,13 @@ export default function Module1Page() {
               </span>
             </h1>
 
-            <p className="mt-5 max-w-3xl text-lg leading-8 text-slate-300">
+            <p className="mt-5 max-w-5xl text-base leading-7 text-slate-300">
               In this module, learners begin with a short video lesson that introduces
               neural networks in a simple way. After watching, they review the main
               ideas through summary cards before moving to Module 2.
             </p>
 
-            <div className="mt-8 flex flex-wrap gap-3">
+            <div className="mt-28 flex flex-wrap gap-4">
               <button
                 onClick={handleWatchVideo}
                 className="inline-flex items-center gap-2 rounded-full bg-cyan-400 px-6 py-3 text-sm font-semibold text-slate-950 shadow-[0_0_24px_rgba(34,211,238,0.28)] transition hover:bg-cyan-300"
@@ -180,33 +186,6 @@ export default function Module1Page() {
                 <ChevronRight className="h-4 w-4" />
               </button>
             </div>
-
-            <div className="mt-10 grid gap-4 sm:grid-cols-3">
-              <div className="rounded-[24px] border border-cyan-400/15 bg-slate-950/55 p-5 shadow-[0_18px_40px_rgba(15,23,42,0.24)] backdrop-blur-md">
-                <p className="text-xs uppercase tracking-[0.18em] text-cyan-200/70">
-                  Focus
-                </p>
-                <p className="mt-3 text-lg font-semibold text-slate-100">
-                  Build intuition first
-                </p>
-              </div>
-              <div className="rounded-[24px] border border-indigo-400/15 bg-slate-950/55 p-5 shadow-[0_18px_40px_rgba(15,23,42,0.24)] backdrop-blur-md">
-                <p className="text-xs uppercase tracking-[0.18em] text-indigo-200/70">
-                  Format
-                </p>
-                <p className="mt-3 text-lg font-semibold text-slate-100">
-                  Video + summary cards
-                </p>
-              </div>
-              <div className="rounded-[24px] border border-fuchsia-400/15 bg-slate-950/55 p-5 shadow-[0_18px_40px_rgba(15,23,42,0.24)] backdrop-blur-md">
-                <p className="text-xs uppercase tracking-[0.18em] text-fuchsia-200/70">
-                  Outcome
-                </p>
-                <p className="mt-3 text-lg font-semibold text-slate-100">
-                  Ready for data prep
-                </p>
-              </div>
-            </div>
           </div>
 
           <div className="relative overflow-hidden rounded-[32px] border border-cyan-400/15 bg-[linear-gradient(180deg,rgba(15,23,42,0.82)_0%,rgba(6,11,26,0.94)_100%)] p-7 shadow-[0_24px_60px_rgba(2,6,23,0.42)] backdrop-blur-md">
@@ -218,7 +197,7 @@ export default function Module1Page() {
                 <p className="text-sm font-medium uppercase tracking-[0.18em] text-cyan-200/70">
                   Neural mission
                 </p>
-                <h2 className="mt-2 text-3xl font-semibold text-slate-50">
+                <h2 className="mt-2 text-2xl font-semibold text-slate-50">
                   Guided learning flow
                 </h2>
               </div>
@@ -238,8 +217,8 @@ export default function Module1Page() {
                       {item.step}
                     </div>
                     <div>
-                      <p className="text-lg font-semibold text-slate-100">{item.title}</p>
-                      <p className="mt-1 text-sm leading-6 text-slate-400">
+                      <p className="text-base font-semibold text-slate-100">{item.title}</p>
+                      <p className="mt-1 text-xs leading-5 text-slate-400">
                         {item.description}
                       </p>
                     </div>
@@ -258,89 +237,6 @@ export default function Module1Page() {
             </div>
           </div>
         </section>
-
-        <section className="mb-8">
-          <div className="rounded-[32px] border border-cyan-400/15 bg-slate-950/55 p-6 shadow-[0_20px_50px_rgba(15,23,42,0.28)] backdrop-blur-md">
-            <div className="grid gap-6 lg:grid-cols-[1.2fr_0.8fr]">
-              <div>
-                <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-cyan-400/20 bg-cyan-400/10 px-3 py-1 text-sm font-medium text-cyan-200">
-                  <Brain className="h-4 w-4" />
-                  Module 1
-                </div>
-
-                <h2 className="text-2xl font-semibold text-slate-50 md:text-3xl">
-                  Understand the Problem
-                </h2>
-
-                <p className="mt-4 max-w-2xl leading-7 text-slate-300">
-                  This first module is designed as a guided introduction. The learner
-                  watches a video titled{" "}
-                  <span className="font-semibold text-slate-100">
-                    &quot;What is a neural network and how do we use it to solve
-                    problems?&quot;
-                  </span>
-                  , then reviews the essential ideas needed before continuing to data
-                  preparation in Module 2.
-                </p>
-
-                <div className="mt-6 flex flex-wrap gap-3">
-                  <button
-                    onClick={handleWatchVideo}
-                    className="inline-flex items-center gap-2 rounded-full bg-cyan-400 px-5 py-2.5 text-sm font-semibold text-slate-950 shadow-[0_0_24px_rgba(34,211,238,0.28)] transition hover:bg-cyan-300"
-                  >
-                    <PlayCircle className="h-4 w-4" />
-                    Watch Video / Demo
-                  </button>
-
-                  {videoWatched && (
-                    <button
-                      onClick={handleOpenSummary}
-                      className="inline-flex items-center gap-2 rounded-full border border-cyan-400/20 bg-slate-900/80 px-5 py-2.5 text-sm font-medium text-slate-100 transition hover:border-cyan-300/40 hover:text-cyan-200"
-                    >
-                      <CheckCircle2 className="h-4 w-4" />
-                      Show Summary
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              <div className="rounded-[28px] border border-cyan-400/15 bg-[linear-gradient(180deg,rgba(15,23,42,0.8)_0%,rgba(9,15,30,0.95)_100%)] p-6 shadow-inner shadow-cyan-950/20">
-                <h3 className="text-lg font-semibold text-slate-50">Why this module matters</h3>
-                <p className="mt-3 text-sm leading-6 text-slate-400">
-                  This lesson builds the learner&apos;s mental model before any data or
-                  model building starts. It should feel welcoming, clear, and visual.
-                </p>
-
-                <div className="mt-6 space-y-3">
-                  <div className="rounded-2xl border border-cyan-400/10 bg-slate-900/75 p-4">
-                    <p className="text-xs uppercase tracking-[0.16em] text-cyan-200/70">
-                      Goal
-                    </p>
-                    <p className="mt-2 text-sm text-slate-200">
-                      Understand what a neural network actually does.
-                    </p>
-                  </div>
-                  <div className="rounded-2xl border border-indigo-400/10 bg-slate-900/75 p-4">
-                    <p className="text-xs uppercase tracking-[0.16em] text-indigo-200/70">
-                      Learner feeling
-                    </p>
-                    <p className="mt-2 text-sm text-slate-200">
-                      Confident enough to continue without feeling lost.
-                    </p>
-                  </div>
-                  <div className="rounded-2xl border border-fuchsia-400/10 bg-slate-900/75 p-4">
-                    <p className="text-xs uppercase tracking-[0.16em] text-fuchsia-200/70">
-                      Next move
-                    </p>
-                    <p className="mt-2 text-sm text-slate-200">
-                      Transition smoothly into data preparation in Module 2.
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
       </main>
 
       {activePopup && (
@@ -348,7 +244,7 @@ export default function Module1Page() {
           <div className="absolute inset-0" onClick={handleClosePopup} />
 
           {activePopup === "video" && (
-            <div className="relative z-10 w-full max-w-5xl overflow-hidden rounded-[34px] border border-cyan-400/20 bg-[linear-gradient(180deg,rgba(15,23,42,0.96)_0%,rgba(6,11,26,0.98)_100%)] p-6 shadow-[0_30px_80px_rgba(2,6,23,0.58)]">
+            <div className="relative z-10 w-full max-w-5xl h-[82vh] max-h-[90vh] overflow-y-auto rounded-[34px] flex flex-col border border-cyan-400/20 bg-[linear-gradient(180deg,rgba(15,23,42,0.96)_0%,rgba(6,11,26,0.98)_100%)] p-6 shadow-[0_30px_80px_rgba(2,6,23,0.58)]">
               <button
                 onClick={handleClosePopup}
                 className="absolute right-5 top-5 rounded-full border border-cyan-400/15 bg-slate-900/80 p-2 text-slate-300 transition hover:border-cyan-300/40 hover:text-cyan-200"
@@ -375,16 +271,41 @@ export default function Module1Page() {
 
               <div className="overflow-hidden rounded-[28px] border border-cyan-400/20 bg-slate-950/80 shadow-[0_20px_50px_rgba(8,47,73,0.2)]">
                 <video
+                  ref={videoRef}
                   controls
-                  className="aspect-video w-full bg-slate-950"
+                  className="block h-auto max-h-[56vh] w-full bg-slate-950"
+                  onPlay={() => setIsVideoPlaying(true)}
+                  onPause={() => setIsVideoPlaying(false)}
                   onEnded={handleVideoComplete}
                 >
-                  <source src="/walkthrough.m4v" type="video/mp4" />
+                  <source src="/walkthrough.MP4" type="video/mp4" />
                   Your browser does not support the video tag.
                 </video>
+
+                <div className="flex items-center justify-between border-t border-cyan-400/10 bg-slate-950/95 px-4 py-3">
+                  <p className="text-xs uppercase tracking-[0.16em] text-cyan-200/70">
+                    Video controls
+                  </p>
+                  <button
+                    onClick={toggleVideoPlayback}
+                    className="inline-flex items-center gap-2 rounded-full border border-cyan-400/20 bg-cyan-400/10 px-4 py-2 text-sm font-semibold text-cyan-100 transition hover:border-cyan-300/40 hover:bg-cyan-400/20"
+                  >
+                    {isVideoPlaying ? (
+                      <>
+                        <PauseCircle className="h-4 w-4" />
+                        Pause video
+                      </>
+                    ) : (
+                      <>
+                        <PlayCircle className="h-4 w-4" />
+                        Play video
+                      </>
+                    )}
+                  </button>
+                </div>
               </div>
 
-              <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:justify-end">
+              <div className="mt-auto pt-6 flex flex-col gap-3 sm:flex-row sm:justify-end">
                 <button
                   onClick={handleClosePopup}
                   className="rounded-full border border-cyan-400/15 bg-slate-900/80 px-5 py-2.5 text-sm font-medium text-slate-200 transition hover:border-cyan-300/40 hover:text-cyan-200"
@@ -403,7 +324,7 @@ export default function Module1Page() {
           )}
 
           {activePopup === "summary" && (
-            <div className="relative z-10 w-full max-w-6xl overflow-hidden rounded-[34px] border border-cyan-400/20 bg-[linear-gradient(180deg,rgba(15,23,42,0.96)_0%,rgba(6,11,26,0.98)_100%)] p-6 shadow-[0_30px_80px_rgba(2,6,23,0.58)]">
+            <div className="relative z-10 w-full max-w-5xl h-[82vh] max-h-[90vh] overflow-y-auto rounded-[34px] flex flex-col border border-cyan-400/20 bg-[linear-gradient(180deg,rgba(15,23,42,0.96)_0%,rgba(6,11,26,0.98)_100%)] p-6 shadow-[0_30px_80px_rgba(2,6,23,0.58)]">
               <button
                 onClick={handleClosePopup}
                 className="absolute right-5 top-5 rounded-full border border-cyan-400/15 bg-slate-900/80 p-2 text-slate-300 transition hover:border-cyan-300/40 hover:text-cyan-200"
@@ -440,7 +361,7 @@ export default function Module1Page() {
                 ))}
               </div>
 
-              <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:justify-end">
+              <div className="mt-auto pt-6 flex flex-col gap-3 sm:flex-row sm:justify-end">
                 <button
                   onClick={handleClosePopup}
                   className="rounded-full border border-cyan-400/15 bg-slate-900/80 px-5 py-2.5 text-sm font-medium text-slate-200 transition hover:border-cyan-300/40 hover:text-cyan-200"
@@ -459,7 +380,7 @@ export default function Module1Page() {
           )}
 
           {activePopup === "continue" && (
-            <div className="relative z-10 w-full max-w-3xl overflow-hidden rounded-[34px] border border-cyan-400/20 bg-[linear-gradient(180deg,rgba(15,23,42,0.96)_0%,rgba(6,11,26,0.98)_100%)] p-6 shadow-[0_30px_80px_rgba(2,6,23,0.58)]">
+            <div className="relative z-10 w-full max-w-5xl h-[82vh] max-h-[90vh] overflow-y-auto rounded-[34px] border border-cyan-400/20 bg-[linear-gradient(180deg,rgba(15,23,42,0.96)_0%,rgba(6,11,26,0.98)_100%)] p-6 shadow-[0_30px_80px_rgba(2,6,23,0.58)] flex flex-col">
               <button
                 onClick={handleClosePopup}
                 className="absolute right-5 top-5 rounded-full border border-cyan-400/15 bg-slate-900/80 p-2 text-slate-300 transition hover:border-cyan-300/40 hover:text-cyan-200"
@@ -484,7 +405,7 @@ export default function Module1Page() {
                 </p>
               </div>
 
-              <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:justify-end">
+              <div className="mt-auto pt-6 flex flex-col gap-3 sm:flex-row sm:justify-end">
                 <button
                   onClick={handleClosePopup}
                   className="rounded-full border border-cyan-400/15 bg-slate-900/80 px-5 py-2.5 text-sm font-medium text-slate-200 transition hover:border-cyan-300/40 hover:text-cyan-200"

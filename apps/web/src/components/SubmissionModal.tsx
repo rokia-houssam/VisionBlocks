@@ -20,181 +20,150 @@ export default function SubmissionModal({
   if (!open) return null;
 
   const isSuccess = success === true;
-  // Treat anything with "error" in the title as a hard error, otherwise it's just feedback
   const isError = success === false && (title?.toLowerCase().includes("error") ?? false);
-
   const isDark = !!dark;
 
-  // ----- Theming (unique palette for submission vs info) -----
-  const overlayBg = isDark ? "bg-black/70" : "bg-slate-900/45";
+  const overlayBg = isDark ? "bg-slate-950/78" : "bg-slate-900/45";
 
   const haloGradient = isSuccess
-    ? "from-emerald-400/70 via-emerald-500/60 to-teal-400/70"
+    ? "from-emerald-400/30 via-emerald-500/24 to-cyan-400/24"
     : isError
-    ? "from-rose-400/70 via-orange-400/60 to-red-500/70"
-    : "from-sky-400/75 via-indigo-400/65 to-cyan-400/75";
+      ? "from-rose-400/35 via-orange-400/28 to-red-500/30"
+      : "from-sky-400/35 via-indigo-400/28 to-cyan-400/30";
 
   const cardSurface = isDark
-    ? "bg-slate-950/95"
+    ? "bg-[linear-gradient(180deg,rgba(15,23,42,0.96)_0%,rgba(2,6,23,0.98)_100%)]"
     : "bg-gradient-to-b from-white/98 via-white/97 to-[#E5ECFF]";
 
-  const cardBorder = isDark ? "border-slate-700/70" : "border-white/80";
+  const cardBorder = isDark ? "border-cyan-400/18" : "border-white/80";
   const textMain = isDark ? "text-slate-50" : "text-slate-900";
   const textSub = isDark ? "text-slate-300" : "text-slate-600";
+  const panelSurface = isDark
+    ? "border border-slate-800/80 bg-slate-900/48"
+    : "border border-white/80 bg-white/75";
 
   const badgeBase =
-    "inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border shadow-sm";
+    "inline-flex items-center gap-1 rounded-full border px-3 py-1 text-[11px] font-semibold shadow-sm";
 
   const badgeCls = isSuccess
-    ? "bg-emerald-50 border-emerald-200 text-emerald-700"
+    ? isDark
+      ? "border-emerald-400/30 bg-emerald-400/12 text-emerald-200"
+      : "border-emerald-200 bg-emerald-50 text-emerald-700"
     : isError
-    ? "bg-rose-50 border-rose-200 text-rose-700"
-    : "bg-sky-50 border-sky-200 text-sky-700";
+      ? isDark
+        ? "border-rose-400/30 bg-rose-400/12 text-rose-200"
+        : "border-rose-200 bg-rose-50 text-rose-700"
+      : isDark
+        ? "border-sky-400/30 bg-sky-400/12 text-sky-200"
+        : "border-sky-200 bg-sky-50 text-sky-700";
 
   const iconBg = isSuccess
     ? "bg-emerald-500"
     : isError
-    ? "bg-rose-500"
-    : "bg-sky-500";
+      ? "bg-rose-500"
+      : "bg-sky-500";
 
   const iconRing = isSuccess
-    ? "shadow-[0_0_24px_rgba(16,185,129,0.85)]"
+    ? "shadow-[0_0_24px_rgba(16,185,129,0.5)]"
     : isError
-    ? "shadow-[0_0_24px_rgba(239,68,68,0.85)]"
-    : "shadow-[0_0_24px_rgba(56,189,248,0.85)]";
+      ? "shadow-[0_0_24px_rgba(239,68,68,0.5)]"
+      : "shadow-[0_0_24px_rgba(56,189,248,0.5)]";
 
   const primaryBtnBase =
-    "px-4 py-1.5 rounded-full text-sm font-semibold transition inline-flex items-center justify-center";
+    "inline-flex items-center justify-center rounded-full px-5 py-2 text-sm font-semibold transition";
 
   const primaryBtnCls = isSuccess
-    ? "bg-emerald-500 hover:bg-emerald-400 text-white shadow-md hover:shadow-[0_0_18px_rgba(16,185,129,0.8)]"
+    ? "bg-emerald-500 text-white shadow-md hover:bg-emerald-400 hover:shadow-[0_0_18px_rgba(16,185,129,0.8)]"
     : isError
-    ? "bg-rose-500 hover:bg-rose-400 text-white shadow-md hover:shadow-[0_0_18px_rgba(239,68,68,0.8)]"
-    : "bg-sky-500 hover:bg-sky-400 text-white shadow-md hover:shadow-[0_0_18px_rgba(56,189,248,0.8)]";
+      ? "bg-rose-500 text-white shadow-md hover:bg-rose-400 hover:shadow-[0_0_18px_rgba(239,68,68,0.8)]"
+      : "bg-sky-500 text-white shadow-md hover:bg-sky-400 hover:shadow-[0_0_18px_rgba(56,189,248,0.8)]";
 
   const pillLabel = isSuccess ? "Stage complete" : isError ? "Run error" : "Stage feedback";
 
   const defaultTitle = isSuccess
     ? "You finished the stage!"
     : isError
-    ? "Something went wrong while running"
-    : "Keep tuning this stage";
+      ? "Something went wrong while running"
+      : "Keep tuning this stage";
 
   const bodyLead = isSuccess
     ? ""
     : isError
-    ? "The backend hit an error. Check the notes below, fix anything obvious, and run the stage again."
-    : "These notes tell you what still needs adjusting. Nudge a few blocks around and try another run.";
+      ? "The backend hit an error. Check the notes below, fix anything obvious, and run the stage again."
+      : "These notes tell you what still needs adjusting. Nudge a few blocks around and try another run.";
 
   return (
-    <div
-      className="fixed inset-0 z-[100] flex items-center justify-center"
-      aria-modal="true"
-      role="dialog"
-    >
-      {/* Backdrop */}
+    <div className="fixed inset-0 z-[100] flex items-center justify-center" aria-modal="true" role="dialog">
       <div
         className={`absolute inset-0 ${overlayBg} backdrop-blur-md transition-opacity`}
         onClick={onClose}
       />
 
-      {/* Card shell with glowing halo */}
-      <div className="relative z-50 w-[92%] max-w-md mx-auto">
-        {/* Halo / shine */}
+      <div className="relative z-50 mx-auto w-[92%] max-w-2xl">
         <div
-          className={`
-            pointer-events-none absolute inset-0 -inset-1
-            rounded-[28px]
-            bg-gradient-to-br ${haloGradient}
-            opacity-70 blur-xl
-          `}
+          className={`pointer-events-none absolute -inset-1 rounded-[34px] bg-gradient-to-br ${haloGradient} opacity-80 blur-2xl`}
           aria-hidden="true"
         />
 
-        {/* Main card */}
         <div
-          className={`
-            relative rounded-3xl border ${cardBorder}
-            ${cardSurface}
-            shadow-[0_22px_60px_rgba(15,23,42,0.5)]
-            px-5 pt-5 pb-4
-            overflow-hidden
-            animate-[fadeInUp_0.22s_ease-out]
-          `}
+          className={`relative overflow-hidden rounded-[30px] border ${cardBorder} ${cardSurface} px-7 pt-7 pb-6 shadow-[0_22px_60px_rgba(15,23,42,0.5)] animate-[fadeInUp_0.22s_ease-out]`}
         >
-          {/* Subtle grid / shine overlay */}
           <div
             className="pointer-events-none absolute inset-0 opacity-[0.08] bg-[radial-gradient(circle_at_top,_#ffffff_0,_transparent_55%)]"
             aria-hidden="true"
           />
 
-          {/* Content */}
           <div className="relative">
-            {/* Icon + title */}
-            <div className="flex items-start gap-3">
-              {/* Icon */}
-              <div
-                className={`
-                  mt-1 h-10 w-10 rounded-2xl flex items-center justify-center
-                  ${iconBg} ${iconRing}
-                  text-white text-lg
-                `}
-              >
-                {isSuccess ? "✓" : isError ? "!" : "★"}
-              </div>
-
-              {/* Title & badge */}
-              <div className="flex-1">
-                <div className="flex items-center justify-between gap-2">
-                  <h2 className={`text-base font-semibold ${textMain}`}>
-                    {title || defaultTitle}
-                  </h2>
-                  <span className={`${badgeBase} ${badgeCls}`}>{pillLabel}</span>
+            <div className="flex items-start justify-between gap-4">
+              <div className="flex min-w-0 items-start gap-4">
+                <div
+                  className={`mt-0.5 flex h-14 w-14 shrink-0 items-center justify-center rounded-3xl ${iconBg} ${iconRing} text-[30px] text-white`}
+                >
+                  {isSuccess ? "✓" : isError ? "!" : "★"}
                 </div>
 
-                {bodyLead && (
-                  <p className={`mt-1 text-xs leading-relaxed ${textSub}`}>{bodyLead}</p>
-                )}
+                <div className="min-w-0">
+                  <span className={`${badgeBase} ${badgeCls}`}>{pillLabel}</span>
+                  <h2 className={`mt-3 max-w-[32rem] text-3xl font-semibold leading-tight ${textMain}`}>
+                    {title || defaultTitle}
+                  </h2>
+
+                  {bodyLead && (
+                    <p className={`mt-2 max-w-[36rem] text-sm leading-7 ${textSub}`}>{bodyLead}</p>
+                  )}
+                </div>
               </div>
 
-              {/* Close pill (top-right) */}
               <button
                 onClick={onClose}
                 aria-label="Close submission details"
-                className={`
-                  ml-1 rounded-full px-2 py-0.5 text-[11px] font-medium
-                  border border-slate-200/60
-                  bg-white/80 text-slate-600
-                  hover:bg-white
-                  shadow-sm
-                  transition
-                `}
+                className={`shrink-0 rounded-full border px-4 py-2 text-sm font-medium transition ${
+                  isDark
+                    ? "border-slate-700 bg-slate-900/80 text-slate-300 hover:border-slate-600 hover:bg-slate-900 hover:text-slate-100"
+                    : "border-slate-200/60 bg-white/80 text-slate-600 hover:bg-white"
+                }`}
               >
                 Close
               </button>
             </div>
 
-            {/* Lines body */}
             {lines && lines.length > 0 && (
-              <div className="mt-4 space-y-1.5">
+              <div className={`mt-6 rounded-[24px] px-5 py-4 ${panelSurface}`}>
                 {lines.map((ln, idx) => (
                   <div
                     key={idx}
-                    className={`text-sm flex items-start gap-2 ${
-                      isSuccess ? "text-emerald-900" : textSub
-                    }`}
+                    className={`flex items-start gap-3 text-sm leading-7 ${
+                      isSuccess ? (isDark ? "text-emerald-100" : "text-emerald-900") : textSub
+                    } ${idx > 0 ? "mt-3" : ""}`}
                   >
                     <span
-                      className={`
-                        mt-1 inline-block h-1.5 w-1.5 rounded-full
-                        ${
-                          isSuccess
-                            ? "bg-emerald-400/80"
-                            : isError
+                      className={`mt-2 inline-block h-2 w-2 shrink-0 rounded-full ${
+                        isSuccess
+                          ? "bg-emerald-400/80"
+                          : isError
                             ? "bg-rose-400/80"
                             : "bg-sky-400/80"
-                        }
-                      `}
+                      }`}
                     />
                     <span>{ln}</span>
                   </div>
@@ -202,17 +171,8 @@ export default function SubmissionModal({
               </div>
             )}
 
-            {/* Footer */}
-            <div className="mt-5 flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={onClose}
-                className={
-                  isSuccess
-                    ? primaryBtnBase + " " + primaryBtnCls
-                    : primaryBtnBase + " " + primaryBtnCls
-                }
-              >
+            <div className="mt-6 flex items-center justify-end">
+              <button type="button" onClick={onClose} className={primaryBtnBase + " " + primaryBtnCls}>
                 {isSuccess ? "Nice, got it" : "I'll adjust it"}
               </button>
             </div>

@@ -244,23 +244,6 @@ export default function Module2Index() {
   const coreStages = stages.filter((stage) => stage.id !== "bonus" && stage.id !== "4");
   const bonusStage = stages.find((stage) => stage.id === "bonus");
   const architectureStage = stages.find((stage) => stage.id === "4");
-  const highlights = [
-    {
-      label: "Focus",
-      value: "Data preparation first",
-      accent: "border-cyan-400/15 text-cyan-200/75",
-    },
-    {
-      label: "Flow",
-      value: "Preprocess, export, then build",
-      accent: "border-indigo-400/15 text-indigo-200/75",
-    },
-    {
-      label: "Outcome",
-      value: "Training-ready pipeline",
-      accent: "border-fuchsia-400/15 text-fuchsia-200/75",
-    },
-  ];
 
   return (
     <div className="relative min-h-screen w-full overflow-hidden animated-bg">
@@ -325,181 +308,158 @@ export default function Module2Index() {
           the full neural-network workflow on top of that prepared data.
         </p>
 
-        <div className="mt-8 grid gap-4 sm:grid-cols-3">
-          {highlights.map((item) => (
-            <div
-              key={item.label}
-              className={`rounded-[24px] border bg-slate-950/55 p-5 shadow-[0_18px_40px_rgba(15,23,42,0.24)] backdrop-blur-md ${item.accent}`}
-            >
-              <p className="text-xs uppercase tracking-[0.18em]">{item.label}</p>
-              <p className="mt-3 text-lg font-semibold text-slate-100">{item.value}</p>
-            </div>
-          ))}
-        </div>
-
-        <section className="mt-12 mb-10 space-y-8">
-          <div className="flex items-center justify-between gap-4">
-            <div>
-              <p className="text-xs uppercase tracking-[0.18em] text-cyan-200/70">
-                Core Path
-              </p>
-              <h2 className="mt-2 text-2xl font-semibold text-slate-100">
-                Preprocessing missions
-              </h2>
-            </div>
-            <p className="max-w-xl text-sm text-slate-400 text-right">
-              These stages prepare the dataset step by step so the model receives
-              cleaner, more consistent inputs.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-8">
-            {coreStages.map((stage, index) => (
-              <motion.div
-                key={stage.id}
-                whileHover={{ y: -8 }}
-                whileTap={{ scale: 0.98 }}
-                className="relative group"
-              >
-                <div className="absolute inset-0 -z-10 opacity-0 group-hover:opacity-80 transition-opacity duration-300">
-                  <div className="h-full w-full rounded-3xl blur-2xl bg-cyan-400/20" />
-                </div>
-
-                <Link
-                  href={`/module2/${stage.id}`}
-                  className="block rounded-3xl border border-cyan-400/15 bg-[linear-gradient(180deg,rgba(15,23,42,0.86)_0%,rgba(10,18,36,0.92)_100%)] shadow-[0_18px_45px_rgba(2,6,23,0.45)] px-5 py-5 h-full transition-all duration-200 group-hover:shadow-[0_22px_55px_rgba(8,145,178,0.18)] group-hover:border-cyan-300/35"
-                >
-                  <div className="flex items-center justify-between gap-3 mb-3">
-                    <div className="flex items-center gap-3">
-                      <div className="h-10 w-10 rounded-2xl bg-slate-900/80 border border-cyan-400/15 shadow-[0_10px_25px_rgba(8,145,178,0.15)] flex items-center justify-center">
-                        <BookOpen className="w-5 h-5 text-cyan-300" />
-                      </div>
-                      <div>
-                        <h2 className="text-sm font-semibold text-slate-100">
-                          {stage.title}
-                        </h2>
-                        <p className="text-[11px] text-cyan-200/70">
-                          {`Core stage ${index + 1}`}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-
-                  <p className="text-sm text-slate-300 mt-1 min-h-[60px]">
-                    {stage.short}
-                  </p>
-
-                  <TargetPreview target={stage.target} />
-
-                  <div className="mt-4 flex items-center justify-between gap-2">
-                    <div className="flex flex-col">
-                      <span className="text-xs text-slate-400">
-                        Recommended: follow the stages in order
-                      </span>
-                    </div>
-                    <span className="inline-flex items-center gap-1 text-sm font-semibold text-cyan-300 group-hover:text-cyan-200">
-                      Start stage {stage.id}
-                      <ChevronRight className="w-4 h-4" />
-                    </span>
-                  </div>
-                </Link>
-              </motion.div>
-            ))}
-          </div>
-
-          {bonusStage && (
-            <div className="rounded-[28px] border border-fuchsia-400/12 bg-slate-950/35 p-4 sm:p-5">
-              <div className="mb-5 flex items-center justify-between gap-4">
-                <div>
-                  <p className="text-xs uppercase tracking-[0.18em] text-fuchsia-200/70">
-                    Optional Mission
-                  </p>
-                  <h2 className="mt-2 text-xl font-semibold text-slate-100">
-                    Bonus exploration
-                  </h2>
-                </div>
-                <p className="max-w-lg text-sm text-slate-400 text-right">
-                  Use this as an extra visual-analysis step once the main preprocessing
-                  pipeline already makes sense to you.
+        <section className="mt-12 mb-10 grid gap-8 xl:grid-cols-[1.25fr_0.9fr]">
+          <div className="rounded-[30px] border border-cyan-400/12 bg-slate-950/35 p-5 sm:p-6">
+            <div className="mb-6 flex items-start justify-between gap-4">
+              <div>
+                <p className="text-xs uppercase tracking-[0.18em] text-cyan-200/70">
+                  Step 1
                 </p>
+                <h2 className="mt-2 text-2xl font-semibold text-slate-100">
+                  Preprocessing pathway
+                </h2>
               </div>
+              <p className="max-w-md text-sm text-right text-slate-400">
+                Finish the image-preparation path first: improve the sample, standardize
+                it, export the processed dataset, then optionally explore the bonus stage.
+              </p>
+            </div>
 
-              <motion.div
-                whileHover={{ y: -8 }}
-                whileTap={{ scale: 0.98 }}
-                className="relative group mx-auto w-full max-w-md"
-              >
-                <div className="absolute inset-0 -z-10 opacity-0 transition-opacity duration-300 group-hover:opacity-80">
-                  <div className="h-full w-full rounded-3xl bg-fuchsia-400/20 blur-2xl" />
-                </div>
-
-                <Link
-                  href={`/module2/${bonusStage.id}`}
-                  className="block rounded-3xl border border-fuchsia-400/20 bg-[linear-gradient(180deg,rgba(15,23,42,0.86)_0%,rgba(10,18,36,0.92)_100%)] shadow-[0_18px_45px_rgba(2,6,23,0.45)] px-5 py-5 h-full transition-all duration-200 group-hover:shadow-[0_22px_55px_rgba(168,85,247,0.18)] group-hover:border-fuchsia-300/35"
+            <div className="space-y-5">
+              {coreStages.map((stage, index) => (
+                <motion.div
+                  key={stage.id}
+                  whileHover={{ y: -6 }}
+                  whileTap={{ scale: 0.99 }}
+                  className="relative group"
                 >
-                  <div className="flex items-center justify-between gap-3 mb-3">
-                    <div className="flex items-center gap-3">
-                      <div className="h-10 w-10 rounded-2xl bg-slate-900/80 border border-fuchsia-400/15 shadow-[0_10px_25px_rgba(168,85,247,0.15)] flex items-center justify-center">
-                        <Rocket className="w-5 h-5 text-fuchsia-300" />
-                      </div>
-                      <div>
-                        <h2 className="text-sm font-semibold text-slate-100">
-                          {bonusStage.title}
-                        </h2>
-                        <p className="text-[11px] text-fuchsia-200/70">
-                          Challenge mission
-                        </p>
-                      </div>
-                    </div>
-
-                    <span className="text-[11px] px-2 py-0.5 rounded-full bg-fuchsia-400/10 text-fuchsia-200 border border-fuchsia-400/20">
-                      Bonus
-                    </span>
+                  <div className="absolute inset-0 -z-10 opacity-0 transition-opacity duration-300 group-hover:opacity-80">
+                    <div className="h-full w-full rounded-3xl bg-cyan-400/20 blur-2xl" />
                   </div>
 
-                  <p className="text-sm text-slate-300 mt-1 min-h-[60px]">
-                    {bonusStage.short}
-                  </p>
-
-                  <TargetPreview target={bonusStage.target} accent="fuchsia" />
-
-                  <div className="mt-4 flex items-center justify-between gap-2">
-                    <div className="flex flex-col">
-                      <span className="text-xs text-slate-400">
-                        Try this after Stage 3
+                  <Link
+                    href={`/module2/${stage.id}`}
+                    className="block rounded-3xl border border-cyan-400/15 bg-[linear-gradient(180deg,rgba(15,23,42,0.86)_0%,rgba(10,18,36,0.92)_100%)] px-5 py-5 shadow-[0_18px_45px_rgba(2,6,23,0.45)] transition-all duration-200 group-hover:border-cyan-300/35 group-hover:shadow-[0_22px_55px_rgba(8,145,178,0.18)]"
+                  >
+                    <div className="mb-3 flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <div className="flex h-10 w-10 items-center justify-center rounded-2xl border border-cyan-400/15 bg-slate-900/80 shadow-[0_10px_25px_rgba(8,145,178,0.15)]">
+                          <BookOpen className="h-5 w-5 text-cyan-300" />
+                        </div>
+                        <div>
+                          <h3 className="text-sm font-semibold text-slate-100">
+                            {stage.title}
+                          </h3>
+                          <p className="text-[11px] text-cyan-200/70">
+                            {`Preprocessing stage ${index + 1}`}
+                          </p>
+                        </div>
+                      </div>
+                      <span className="rounded-full border border-cyan-400/15 bg-cyan-400/10 px-2.5 py-1 text-[11px] font-medium text-cyan-100">
+                        {`Stage ${stage.id}`}
                       </span>
                     </div>
-                    <span className="inline-flex items-center gap-1 text-sm font-semibold text-fuchsia-300 group-hover:text-fuchsia-200">
-                      Start bonus stage
-                      <ChevronRight className="w-4 h-4" />
+
+                    <p className="mt-1 text-sm text-slate-300">{stage.short}</p>
+                    <TargetPreview target={stage.target} />
+
+                    <div className="mt-4 flex items-center justify-between gap-2">
+                      <span className="text-xs text-slate-400">
+                        Recommended: complete these in order
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-sm font-semibold text-cyan-300 group-hover:text-cyan-200">
+                        Open stage
+                        <ChevronRight className="h-4 w-4" />
+                      </span>
+                    </div>
+                  </Link>
+                </motion.div>
+              ))}
+
+              {bonusStage && (
+                <div className="rounded-[28px] border border-fuchsia-400/12 bg-slate-950/45 p-4 sm:p-5">
+                  <div className="mb-4 flex items-center justify-between gap-4">
+                    <div>
+                      <p className="text-xs uppercase tracking-[0.18em] text-fuchsia-200/70">
+                        Bonus after preprocessing
+                      </p>
+                      <h3 className="mt-2 text-xl font-semibold text-slate-100">
+                        Optional edge exploration
+                      </h3>
+                    </div>
+                    <span className="rounded-full border border-fuchsia-400/20 bg-fuchsia-400/10 px-2.5 py-1 text-[11px] font-medium text-fuchsia-200">
+                      Optional
                     </span>
                   </div>
-                </Link>
-              </motion.div>
+
+                  <motion.div
+                    whileHover={{ y: -6 }}
+                    whileTap={{ scale: 0.99 }}
+                    className="relative group"
+                  >
+                    <div className="absolute inset-0 -z-10 opacity-0 transition-opacity duration-300 group-hover:opacity-80">
+                      <div className="h-full w-full rounded-3xl bg-fuchsia-400/20 blur-2xl" />
+                    </div>
+
+                    <Link
+                      href={`/module2/${bonusStage.id}`}
+                      className="block rounded-3xl border border-fuchsia-400/20 bg-[linear-gradient(180deg,rgba(15,23,42,0.86)_0%,rgba(10,18,36,0.92)_100%)] px-5 py-5 shadow-[0_18px_45px_rgba(2,6,23,0.45)] transition-all duration-200 group-hover:border-fuchsia-300/35 group-hover:shadow-[0_22px_55px_rgba(168,85,247,0.18)]"
+                    >
+                      <div className="mb-3 flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-3">
+                          <div className="flex h-10 w-10 items-center justify-center rounded-2xl border border-fuchsia-400/15 bg-slate-900/80 shadow-[0_10px_25px_rgba(168,85,247,0.15)]">
+                            <Rocket className="h-5 w-5 text-fuchsia-300" />
+                          </div>
+                          <div>
+                            <h3 className="text-sm font-semibold text-slate-100">
+                              {bonusStage.title}
+                            </h3>
+                            <p className="text-[11px] text-fuchsia-200/70">
+                              Challenge mission
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+
+                      <p className="mt-1 text-sm text-slate-300">{bonusStage.short}</p>
+                      <TargetPreview target={bonusStage.target} accent="fuchsia" />
+
+                      <div className="mt-4 flex items-center justify-between gap-2">
+                        <span className="text-xs text-slate-400">
+                          Try this after Stage 3 if you want extra practice
+                        </span>
+                        <span className="inline-flex items-center gap-1 text-sm font-semibold text-fuchsia-300 group-hover:text-fuchsia-200">
+                          Open bonus
+                          <ChevronRight className="h-4 w-4" />
+                        </span>
+                      </div>
+                    </Link>
+                  </motion.div>
+                </div>
+              )}
             </div>
-          )}
+          </div>
 
           {architectureStage && (
-            <div className="rounded-[28px] border border-cyan-400/12 bg-slate-950/35 p-4 sm:p-5">
-              <div className="mb-5 flex items-center justify-between gap-4">
-                <div>
-                  <p className="text-xs uppercase tracking-[0.18em] text-cyan-200/70">
-                    Final Stage
-                  </p>
-                  <h2 className="mt-2 text-xl font-semibold text-slate-100">
-                    Full workflow build
-                  </h2>
-                </div>
-                <p className="max-w-lg text-sm text-slate-400 text-right">
-                  After preparing the data, finish Module 2 by assembling the full
-                  neural-network pipeline from split to prediction.
+            <div className="rounded-[30px] border border-cyan-400/12 bg-slate-950/35 p-5 sm:p-6">
+              <div className="mb-6">
+                <p className="text-xs uppercase tracking-[0.18em] text-cyan-200/70">
+                  Step 2
+                </p>
+                <h2 className="mt-2 text-2xl font-semibold text-slate-100">
+                  Build the full architecture
+                </h2>
+                <p className="mt-3 text-sm text-slate-400">
+                  After preprocessing is complete, move into the final stage where the
+                  learner assembles the entire neural-network workflow from dataset split
+                  to final prediction.
                 </p>
               </div>
 
               <motion.div
-                whileHover={{ y: -8 }}
-                whileTap={{ scale: 0.98 }}
-                className="relative group mx-auto w-full max-w-2xl"
+                whileHover={{ y: -6 }}
+                whileTap={{ scale: 0.99 }}
+                className="relative group"
               >
                 <div className="absolute inset-0 -z-10 opacity-0 transition-opacity duration-300 group-hover:opacity-80">
                   <div className="h-full w-full rounded-3xl bg-cyan-400/20 blur-2xl" />
@@ -507,43 +467,51 @@ export default function Module2Index() {
 
                 <Link
                   href={`/module2/${architectureStage.id}`}
-                  className="block rounded-3xl border border-cyan-400/20 bg-[linear-gradient(180deg,rgba(15,23,42,0.86)_0%,rgba(10,18,36,0.92)_100%)] shadow-[0_18px_45px_rgba(2,6,23,0.45)] px-5 py-5 h-full transition-all duration-200 group-hover:shadow-[0_22px_55px_rgba(8,145,178,0.18)] group-hover:border-cyan-300/35"
+                  className="block rounded-3xl border border-cyan-400/20 bg-[linear-gradient(180deg,rgba(15,23,42,0.86)_0%,rgba(10,18,36,0.92)_100%)] px-5 py-5 shadow-[0_18px_45px_rgba(2,6,23,0.45)] transition-all duration-200 group-hover:border-cyan-300/35 group-hover:shadow-[0_22px_55px_rgba(8,145,178,0.18)]"
                 >
-                  <div className="flex items-center justify-between gap-3 mb-3">
+                  <div className="mb-3 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3">
-                      <div className="h-10 w-10 rounded-2xl bg-slate-900/80 border border-cyan-400/15 shadow-[0_10px_25px_rgba(8,145,178,0.15)] flex items-center justify-center">
-                        <BrainCircuit className="w-5 h-5 text-cyan-300" />
+                      <div className="flex h-10 w-10 items-center justify-center rounded-2xl border border-cyan-400/15 bg-slate-900/80 shadow-[0_10px_25px_rgba(8,145,178,0.15)]">
+                        <BrainCircuit className="h-5 w-5 text-cyan-300" />
                       </div>
                       <div>
-                        <h2 className="text-sm font-semibold text-slate-100">
+                        <h3 className="text-sm font-semibold text-slate-100">
                           {architectureStage.title}
-                        </h2>
+                        </h3>
                         <p className="text-[11px] text-cyan-200/70">
-                          Full workflow mission
+                          Final workflow mission
                         </p>
                       </div>
                     </div>
-
-                    <span className="text-[11px] px-2 py-0.5 rounded-full bg-cyan-400/10 text-cyan-200 border border-cyan-400/20">
-                      New
+                    <span className="rounded-full border border-cyan-400/20 bg-cyan-400/10 px-2.5 py-1 text-[11px] font-medium text-cyan-200">
+                      Final stage
                     </span>
                   </div>
 
-                  <p className="text-sm text-slate-300 mt-1 min-h-[60px]">
+                  <p className="mt-1 text-sm text-slate-300">
                     {architectureStage.short}
                   </p>
 
                   <TargetPreview target={architectureStage.target} />
 
+                  <div className="mt-5 rounded-2xl border border-cyan-400/10 bg-slate-950/55 p-4">
+                    <p className="text-[10px] uppercase tracking-[0.18em] text-cyan-200/60">
+                      When to enter
+                    </p>
+                    <p className="mt-2 text-sm text-slate-300">
+                      Open this stage after the preprocessing path is complete. It serves
+                      as the second major step of Module 2, where prepared data becomes a
+                      full learning pipeline.
+                    </p>
+                  </div>
+
                   <div className="mt-4 flex items-center justify-between gap-2">
-                    <div className="flex flex-col">
-                      <span className="text-xs text-slate-400">
-                        Continue here after the bonus stage
-                      </span>
-                    </div>
+                    <span className="text-xs text-slate-400">
+                      Enter after Step 1 is complete
+                    </span>
                     <span className="inline-flex items-center gap-1 text-sm font-semibold text-cyan-300 group-hover:text-cyan-200">
-                      Start stage 4
-                      <ChevronRight className="w-4 h-4" />
+                      Open stage 4
+                      <ChevronRight className="h-4 w-4" />
                     </span>
                   </div>
                 </Link>

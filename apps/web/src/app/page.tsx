@@ -16,7 +16,7 @@ export default function HomePage() {
     },
     {
       id: "2",
-      title: "Module 2: Prepare the Data",
+      title: "Module 2: Prepare the Data and  Build the Neural Network",
       desc: "Resize, normalize, and split your dataset for training.",
       href: "/module2",
       icon: <Layers className="w-5 h-5 text-indigo-300" />,
@@ -24,7 +24,7 @@ export default function HomePage() {
     },
     {
       id: "3",
-      title: "Module 3: Build the Neural Network",
+      title: "Module 3: Challenge Yourself",
       desc: "Complete, fix, and design neural nets  using drag and drop blocks.",
       href: "/module3",
       icon: <Brain className="w-5 h-5 text-fuchsia-300" />,

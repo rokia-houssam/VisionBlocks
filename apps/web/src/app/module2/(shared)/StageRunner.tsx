@@ -1160,7 +1160,7 @@ export default function StageRunner({
     const allBlocks = ws.getAllBlocks(false) as BlocklyBlock[];
 
     // Stage 2: gently warn about very strong edits
-    if (stageKey === "2") {
+    if (stageKey === "1" || stageKey === "2" || stageKey === "3" || stageKey === "challenge-preprocess") {
       for (const b of allBlocks) {
         if (b.type === "m2.brightness" || b.type === "m2.contrast") {
           const amount =
@@ -1184,7 +1184,7 @@ export default function StageRunner({
     }
 
     // Stages 3 & 4: resize + pad present but not exactly 150×150 (pipeline)
-    if (stageKey === "3" || stageKey === "4") {
+    if (stageKey === "2" || stageKey === "challenge-preprocess") {
       const top = findFirstPipelineTop(ws);
       if (top) {
         const resizeBlock = findBlockByTypeInChain(top, "m2.resize");
@@ -1204,7 +1204,7 @@ export default function StageRunner({
           }
         }
 
-        if (stageKey === "4") {
+        if (stageKey === "2" || stageKey === "challenge-preprocess") {
           const normBlock = findBlockByTypeInChain(top, "m2.normalize");
           if (normBlock) {
             const mode = (normBlock.getFieldValue("MODE") || "").toString();
@@ -1223,7 +1223,7 @@ export default function StageRunner({
     }
 
     // Stage 5: resize + pad in loop body but not exactly 150×150
-    if (stageKey === "5") {
+    if (stageKey === "3") {
       const loopBlock =
         allBlocks.find((b) => b.type === "m2.loop_dataset") || null;
       const loopInner = loopBlock?.getInputTargetBlock("DO") || null;
@@ -1316,7 +1316,7 @@ export default function StageRunner({
           ? `"${labelForType(prevType)}"`
           : "the sample image";
         const expLabel = `"${labelForType(expType)}"`;
-        return `I’m reading your blocks from top to bottom. Right after ${prevLabel}, I was expecting ${expLabel}, but there’s no block there yet. Try adding ${expLabel} in that spot.`;
+        return `Look at the step right after ${prevLabel}. Something important is still missing there. Think about which kind of operation should come next before the pipeline can continue cleanly.`;
       }
 
       // Wrong block in this slot → "this should be Y, not Z"
@@ -1326,7 +1326,7 @@ export default function StageRunner({
           : "the sample image";
         const expLabel = `"${labelForType(expType)}"`;
         const actLabel = `"${labelForType(actType)}"`;
-        return `Checking top to bottom: after ${prevLabel} I expected ${expLabel}, but I see ${actLabel} instead. Try moving ${expLabel} into this spot and sliding ${actLabel} further down.`;
+        return `Look at the step after ${prevLabel}. ${actLabel} seems a little early in the pipeline. Ask yourself which kind of step should come before it.`;
       }
     }
 
@@ -1354,9 +1354,9 @@ function updateBaymaxFromChecklist(
   // Nothing to inspect yet
   if (items.length === 0) {
     const lines = [
-      "Drag your preprocessing blocks into a single chain under the sample image. Each stage builds on the previous one.",
-      "Start by choosing a dataset, grabbing a sample image block, then stack the preprocessing steps straight underneath.",
-      "Think of this like plumbing: connect the dataset tap, attach the sample image, then route the flow through the blocks this stage cares about.",
+      "Build one straight chain under the sample image block.",
+      "Start with the sample image, then place this stage's blocks underneath it in one line.",
+      "Keep everything in one top-to-bottom chain for this stage.",
     ];
     setBaymaxState(pickLine(lines, stageKey + "-empty"), "neutral", false);
     return;
@@ -1366,18 +1366,18 @@ function updateBaymaxFromChecklist(
   if (wrong.length > 0) {
     // For pipeline stages 1–4, we want the top-to-bottom
     // "after this block should be THAT block" style hints.
-    if (s.type === "pipeline" && ["1", "2", "3", "4"].includes(stageKey)) {
+    if (s.type === "pipeline" && ["1", "2", "challenge-preprocess"].includes(stageKey)) {
       // Special param hints first: 150×150 and normalize-mode for 3 & 4
       if (
-        (stageKey === "3" || stageKey === "4") &&
+        (stageKey === "2" || stageKey === "challenge-preprocess") &&
         missing.length === 0 &&
         hints.resizePadAlmost150
       ) {
-        if (stageKey === "4") {
+        if (stageKey === "2" || stageKey === "challenge-preprocess") {
           const lines = [
-            "You’ve got resize and pad in this stage, but their sizes don’t match the 150 × 150 target yet. Fix those numbers first, then make sure your normalization step is in the right mode.",
-            "The blocks are right, the order is fine, but the frame size is off. Set both resize and pad to 150 by 150, then check your normalize block afterward.",
-            "Structure looks good. The next step is numeric: make sure the resize block makes the image 150 × 150 and the pad block also uses 150 × 150.",
+            "Your frame still does not match the target yet. Compare the output size with the goal before worrying about later steps.",
+            "The structure is close, but the frame size is still off. Recheck the size values against the target.",
+            "The position of those blocks looks fine. The next clue is in their size settings.",
           ];
           setBaymaxState(
             pickLine(lines, stageKey + "-wrong-params-150-stage4"),
@@ -1389,9 +1389,9 @@ function updateBaymaxFromChecklist(
 
         // Stage 3
         const lines = [
-          "You’ve found the right blocks for this stage, resize and pad are both in place. Now fine-tune them: set both to exactly 150 × 150 so your output frame matches the target.",
-          "Almost perfect framing. You’re using resize and pad, but to pass this stage they both need to say 150 by 150. Once those numbers match, the target should line up.",
-          "The structure is correct. The last piece is numeric: make sure the resize block makes the image 150 × 150 and the pad block also uses 150 × 150.",
+          "Resize and pad are both present. The remaining clue is in their settings.",
+          "You are close. Compare the frame your pipeline produces with the target frame.",
+          "The structure is correct. The remaining difference is in the frame dimensions.",
         ];
         setBaymaxState(
           pickLine(lines, stageKey + "-wrong-params-150"),
@@ -1401,11 +1401,11 @@ function updateBaymaxFromChecklist(
         return;
       }
 
-      if (stageKey === "4" && missing.length === 0 && hints.normalizeModeNot01) {
+      if ((stageKey === "2" || stageKey === "challenge-preprocess") && missing.length === 0 && hints.normalizeModeNot01) {
         const lines = [
-          "Nice, you’ve wired in a normalize step, that’s exactly what this stage is about. For this mission, switch the mode to the 0–1 option. The other modes are useful later, just not the one we’re practicing here.",
-          "You’re using a normalization block, which is perfect. To complete this stage, change its mode to 0–1 so pixel values land neatly between 0 and 1.",
-          "Normalization is in the right place, but its mode doesn’t match the stage goal. Pick the 0–1 mode: other modes are valid in real projects, but this exercise wants 0–1 specifically.",
+          "The normalize block is present, but its setting does not match this stage’s goal.",
+          "Look closely at the normalize options. One mode matches this stage better than the others.",
+          "The placement is fine. The remaining issue is the normalize mode.",
         ];
         setBaymaxState(
           pickLine(lines, stageKey + "-wrong-normalize-mode"),
@@ -1428,14 +1428,14 @@ function updateBaymaxFromChecklist(
     // 🔹 NEW: Stage 5 – loop body has resize/pad but not 150×150
     if (
       s.type === "loop_export" &&
-      stageKey === "5" &&
+      stageKey === "3" &&
       missing.length === 0 &&
       hints.resizePadAlmost150
     ) {
       const lines = [
-        "Inside the loop you’ve wired up resize and pad, which is perfect. Now set both of them to exactly 150 × 150 so every image your loop exports matches the earlier stages.",
-        "Your loop body has the right structure, but the frame size is off. Change the resize and pad blocks inside the loop to 150×150 so the exported dataset lines up with the target.",
-        "Loop pipeline detected: resize and pad are in place, but not yet at 150 × 150. Update those values inside the loop so every processed image lands in the same square.",
+        "Inside the loop, compare your frame size with the target again.",
+        "The loop structure is good, but the image size coming out of it still does not match the goal.",
+        "Your next clue is in the size values inside the loop.",
       ];
       setBaymaxState(
         pickLine(lines, stageKey + "-wrong-params-150-loop"),
@@ -1450,16 +1450,22 @@ function updateBaymaxFromChecklist(
       s.type === "loop_export"
         ? [
             loopItem?.state === "wrong_place" && !exportItem
-              ? "Your loop is there, but the rest of the pipeline around it is a bit jumbled. Inside the loop should look like a mini preprocessing chain, and the save step should live just after the loop block."
-              : "You’ve got the right ideas, but some blocks are in odd places. Make sure the loop body processes one image at a time, and the export block sits after the loop to write out the full dataset.",
-            "Your factory line is a bit scrambled. Keep all the preprocessing steps inside the loop body, then place the export block as the final step outside.",
-            "Loop check: the loop body should be ‘sample in → preprocess → result out’, then a single export block after the loop saves the processed dataset.",
+              ? "The loop is there, but the other blocks are misplaced. Keep the preprocessing blocks inside the loop and put export after the loop."
+              : "Some blocks are in the wrong place. Keep preprocessing inside the loop and put export after the loop.",
+            "Move all preprocessing blocks inside the loop. Put export as the last block after the loop.",
+            "The correct order is: loop, preprocessing inside the loop, then export after the loop.",
           ]
-        : [
-            "You dropped some good blocks, but the order feels off. Earlier structural changes should sit closer to the sample image, and small tweaks can come later.",
-            "Nice ingredients, slightly chaotic recipe. Try dragging blocks up or down so the story is: sample → tone/detail tweaks → big shape/size changes → numeric normalization.",
-            "The chain is almost there, but the order matters. Think: brightness/contrast and sharpening first, then resizing and padding, then any normalize steps near the end.",
-          ];
+        : stageKey === "1"
+          ? [
+              "The cleanup steps are not in their best order yet. Think about what should happen first when preparing an image for clarity.",
+              "Some cleanup steps probably belong earlier, and some later. Compare your chain with the visual goal.",
+              "Ask yourself which step changes the image type first, and which ones only refine it afterward.",
+            ]
+          : [
+              "The pipeline is close, but the stages of cleanup, framing, and scaling are not in the best order yet.",
+              "You have the right kinds of steps, but think about which ones prepare the image, which ones shape it, and which one should finish the job.",
+              "A useful clue: one group of steps improves the image, another sets its frame, and one final step prepares values for the model.",
+            ];
     setBaymaxState(
       pickLine(lines, stageKey + "-wrong-" + wrong.length),
       "warning",
@@ -1470,13 +1476,21 @@ function updateBaymaxFromChecklist(
 
   /* ---------- Missing blocks ---------- */
   if (missing.length > 0) {
+    if (s.type === "pipeline" && ["1", "2", "challenge-preprocess"].includes(stageKey)) {
+      const seqLine = pipelineNextStepHint(s, items);
+      if (seqLine) {
+        setBaymaxState(seqLine, "hint", true);
+        return;
+      }
+    }
+
     if (s.type === "loop_export") {
       // Stage 5 / loop-export style hints
       if (loopItem?.state === "missing") {
         const lines = [
-          "For automation we need a loop first. Add the loop block so your preprocessing recipe can run over many images instead of just one.",
-          "This stage wants a factory, not a single workstation. Drop in the loop block and then move your preprocessing steps inside it.",
-          "We’re missing the loop that repeats your recipe. Add the loop block and plug your preprocessing chain into its body.",
+          "Add the loop block first.",
+          "This stage needs a loop so the same recipe runs on many images.",
+          "You are missing the loop block that repeats the preprocessing steps.",
         ];
         setBaymaxState(
           pickLine(lines, stageKey + "-loop-missing-loop"),
@@ -1487,9 +1501,9 @@ function updateBaymaxFromChecklist(
       }
       if (exportItem?.state === "missing") {
         const lines = [
-          "Your loop can now process images, but nothing is saving the results. Add an export dataset block after the loop so the processed data is written out.",
-          "Loop is in the right place, now you need an export step after the loop to produce a new dataset.",
-          "We’re missing the last piece: a save step after the loop. Add the export dataset block right under the loop.",
+          "The images can be processed, but where is the step that saves the finished dataset?",
+          "The repeated processing is there, but the final output step is still missing.",
+          "Think about how the workflow should end once every image has been processed.",
         ];
         setBaymaxState(
           pickLine(lines, stageKey + "-loop-missing-export"),
@@ -1500,9 +1514,9 @@ function updateBaymaxFromChecklist(
       }
 
       const lines = [
-        "For this mission we want the whole preprocessing recipe running inside the loop, then a final step after it that saves everything as a new dataset. Check that all the key steps made it into the loop body.",
-        "Your loop is running, but not all the core steps are inside it yet. Treat the loop body like a tiny version of your Stage 1–4 pipeline.",
-        "We still need your full preprocessing recipe inside the loop, and a single export block after the loop that writes out the processed dataset.",
+        "Treat the loop body like a miniature version of the preprocessing recipe you built earlier.",
+        "The loop exists, but it still does not contain the full recipe you built earlier.",
+        "Think back to the earlier stages, then ask how that full recipe should repeat and how the final result should be saved.",
       ];
       setBaymaxState(
         pickLine(lines, stageKey + "-loop-missing-" + missing.length),
@@ -1514,9 +1528,9 @@ function updateBaymaxFromChecklist(
 
     if (stageKey === "1") {
       const lines = [
-        "This stage is about stripping away color so we only care about light and dark. Make sure your chain includes a grayscale step after the sample image.",
-        "We’re teaching the model to ignore color here. Look for the block that converts to grayscale and wire it in near the top of your chain.",
-        "Somewhere after the sample image we’re expecting a block that collapses color into brightness. Add that in to complete this mission.",
+        "What should happen to the image type before the cleanup adjustments begin?",
+        "One early step is missing that changes how the image is represented before refinement.",
+        "Think about whether color is supposed to stay, or whether this stage is focusing only on structure and intensity.",
       ];
       setBaymaxState(
         pickLine(lines, stageKey + "-missing-" + missing.length),
@@ -1525,9 +1539,20 @@ function updateBaymaxFromChecklist(
       );
     } else if (stageKey === "2") {
       const lines = [
-        "Here we’re doing gentle cleanup: brightness/contrast and maybe smoothing or sharpening. Check that you have at least one lighting tweak and one detail/blur tweak in the chain.",
-        "Stage 2 wants tidying blocks: something that adjusts light levels and something that smooths or sharpens edges. Add them after any grayscale step.",
-        "Think of this as making the image easier to read: small brightness/contrast and blur/sharpen steps should both appear in this mission’s chain.",
+        "After the cleanup part, there are still a few training-ready steps missing.",
+        "Ask yourself what has to happen after cleanup so every image ends up in a consistent form for the model.",
+        "The image is not fully training-ready yet. Think about shape consistency and value scaling.",
+      ];
+      setBaymaxState(
+        pickLine(lines, stageKey + "-missing-" + missing.length),
+        "hint",
+        true
+      );
+    } else if (stageKey === "challenge-preprocess") {
+      const lines = [
+        "The chain is almost complete, but one final preparation step usually comes after framing the image.",
+        "Something is still missing at the very end of the preprocessing chain.",
+        "Think about which operation usually comes last once the image size and frame are already settled.",
       ];
       setBaymaxState(
         pickLine(lines, stageKey + "-missing-" + missing.length),
@@ -1536,39 +1561,9 @@ function updateBaymaxFromChecklist(
       );
     } else if (stageKey === "3") {
       const lines = [
-        "We’re aiming for a clean 150 × 150 landing pad. Make sure the resize step really makes the image 150 × 150, and the padding step uses the same size.",
-        "This mission is all about consistent framing. Check that you both resize to 150×150 and pad to 150×150 so every image lands in the same square.",
-        "Your chain should contain a precise 150×150 resize and a 150×150 pad. If either one is missing or set to a different size, the target image won’t match.",
-      ];
-      setBaymaxState(
-        pickLine(lines, stageKey + "-missing-" + missing.length),
-        "hint",
-        true
-      );
-    } else if (stageKey === "4") {
-      // Stage 4 also uses the “top-to-bottom next step” logic
-      const seqLine = pipelineNextStepHint(s, items);
-      if (seqLine) {
-        setBaymaxState(seqLine, "hint", true);
-        return;
-      }
-
-      // Fallback if we somehow can't compute a sequence hint
-      const lines = [
-        "The goal now is to get pixel values into a nice, consistent numeric range. Look for the normalize step and place it toward the end of the chain.",
-        "We’re not changing how the image looks, just how the numbers are scaled. Add the normalization block near the bottom of your preprocessing recipe.",
-        "Stage 4 needs a block that rescales pixel values. For this mission we’re focusing on the 0–1 mode so values end up between 0 and 1.",
-      ];
-      setBaymaxState(
-        pickLine(lines, stageKey + "-missing-" + missing.length),
-        "hint",
-        true
-      );
-    } else if (stageKey === "5") {
-      const lines = [
-        "This mission is about automation: run your full recipe over many images, then save them out. Your loop body should look like a mini version of the Stage 1–4 pipeline, and there should be a save step after the loop.",
-        "We’re almost in production mode. Make sure your loop actually applies the full recipe, and that the export block is ready to write out the new dataset.",
-        "Stage 5 expects: dataset → loop over images → full preprocessing inside the loop → one export block at the end. Something in that chain is still missing.",
+        "This stage should feel like your earlier preprocessing recipe repeated at dataset scale.",
+        "Think about which part should repeat for every image and which part should happen once at the end.",
+        "A good mental model here is: repeat the recipe, then save the finished collection.",
       ];
       setBaymaxState(
         pickLine(lines, stageKey + "-missing-" + missing.length),
@@ -1577,9 +1572,9 @@ function updateBaymaxFromChecklist(
       );
     } else if (stageKey === "bonus") {
       const lines = [
-        "Bonus time: we’re hunting for outlines. Check that your chain includes an edge-focused step, not just brightness or size tweaks.",
-        "For this bonus mission, we want the structure of the object to pop. Add an edge-detection step so the outlines stand out.",
-        "Look for the block that emphasizes edges and shapes. Without it, this bonus pipeline will behave like an ordinary preprocessing stage.",
+        "This bonus stage is about highlighting outlines rather than full appearance.",
+        "Ask yourself which kind of operation reveals boundaries and strong contours.",
+        "Think about what would make the object boundaries stand out most clearly.",
       ];
       setBaymaxState(
         pickLine(lines, stageKey + "-missing-" + missing.length),
@@ -1588,9 +1583,9 @@ function updateBaymaxFromChecklist(
       );
     } else {
       const lines = [
-        "Some of the core steps for this stage are still missing. Check which blocks are glowing in the toolbox and make sure they appear in your main chain.",
-        "You’ve started the chain, but a few key blocks are still sitting in the toolbox. Add the ones that match this stage’s title and goal.",
-        "We’re missing at least one of the blocks this stage is trying to teach. Use the glowing toolbox blocks and the target image as your guide, then drop those into the main chain.",
+        "Some required blocks are still missing. Add the highlighted blocks from the toolbox.",
+        "Your chain has started, but at least one important block is missing.",
+        "Use the highlighted toolbox blocks and the target image to find the missing step.",
       ];
       setBaymaxState(
         pickLine(lines, stageKey + "-missing-generic-" + missing.length),
@@ -1606,9 +1601,9 @@ function updateBaymaxFromChecklist(
     // Stage 2: gentle nudge about extreme values
     if (stageKey === "2" && (hints.extremeBC || hints.extremeBlurSharp)) {
       const lines = [
-        "Your Stage 2 pipeline is structurally correct, but those brightness/contrast or blur/sharpen values are pretty strong. For preprocessing we usually prefer gentle nudges. Try smaller numbers so the images don’t look over-edited.",
-        "Mission complete, with one optimization note: tone and blur settings work best when they’re subtle. Try dialing the sliders back a bit and watch how the preview changes.",
-        "You’ve passed this stage, but I’d recommend softening the brightness/contrast or blur/sharpen parameters. Think ‘cleanup’, not ‘dramatic filter’.",
+        "Your blocks are correct, but the brightness, contrast, blur, or sharpen values are too strong. Try smaller values.",
+        "This stage passes, but the image edits are stronger than needed. Reduce them a little.",
+        "Good structure. Now soften the brightness, contrast, blur, or sharpen settings.",
       ];
       setBaymaxState(
         pickLine(lines, stageKey + "-done-soften"),
@@ -1620,9 +1615,9 @@ function updateBaymaxFromChecklist(
 
     if (s.type === "loop_export") {
       const lines = [
-        "Nice, you’ve turned your preprocessing into a full-on production line and saved out a new dataset. Hit Submit & Run when you’re ready to process the real thing.",
-        "Factory mode activated: your loop runs the full recipe and the export block is ready. When you’re ready, submit to process the real dataset.",
-        "That’s a solid automation pipeline. Your loop plus export block mirrors how real ML teams prep data before training.",
+        "Your loop and export setup is correct. Submit when you are ready.",
+        "Good. The loop runs the preprocessing steps and export saves the new dataset.",
+        "This stage is ready. Your loop and export blocks are in the correct places.",
       ];
       setBaymaxState(
         pickLine(lines, stageKey + "-done-loop"),
@@ -1631,23 +1626,23 @@ function updateBaymaxFromChecklist(
       );
     } else if (stageKey === "3") {
       const lines = [
-        "Perfect 150 × 150 landing pad! Your resize and padding now work together so every image ends up in the same square frame.",
-        "Your framing looks great: every sample should now land in a clean 150×150 window, just like the target.",
-        "Nice work! Your resize and pad combo lock images into the exact square shape this stage is aiming for.",
+        "Good. Your images now end in a 150 × 150 frame.",
+        "Resize and pad are correct. The result should match the 150 × 150 target.",
+        "This stage is ready. Your image size is now 150 × 150.",
       ];
       setBaymaxState(pickLine(lines, stageKey + "-done"), "success", false);
     } else if (stageKey === "4") {
       const lines = [
-        "Great, your normalization step is in the right place and mode. Pixel values should now live in a stable 0–1 range for this stage.",
-        "Numbers under control: your normalize block and its 0–1 mode give the model a calm, predictable input range.",
-        "Stage 4 complete: your pipeline now ends with a clean normalization step, putting pixel values in the 0–1 range we wanted to practice.",
+        "Good. Your normalize block is in the right place and uses 0–1 mode.",
+        "This stage is ready. Pixel values now end in the 0–1 range.",
+        "Normalization is correct. You can submit now.",
       ];
       setBaymaxState(pickLine(lines, stageKey + "-done"), "success", false);
     } else {
       const lines = [
-        "This chain looks solid for this stage. If the target image on the right matches what you’re getting, you’re good to go. Try Submit & Run.",
-        "All the stage blocks are in place and in a sensible order. Compare with the target image, then submit when you’re happy.",
-        "Everything this stage was asking for is now wired up. If the visual goal looks aligned, you’re ready to run the pipeline.",
+        "This stage looks correct. Compare your result with the target, then submit.",
+        "All required blocks are present and in the right order. You can run it now.",
+        "Your chain matches the goal for this stage. Submit when you are ready.",
       ];
       setBaymaxState(pickLine(lines, stageKey + "-done"), "success", false);
     }
@@ -1656,9 +1651,9 @@ function updateBaymaxFromChecklist(
 
   /* ---------- Fallback “nearly there” ---------- */
   const lines = [
-    "You’re close. Keep everything in one chain under the sample image and compare your result to the target image. The differences will tell you which block to tweak next.",
-    "Almost there. Use the target image and the stage blocks counter as a checklist: one or two blocks just need to be added or nudged.",
-    "You’re on the right track. Follow the glowing blocks in the toolbox and the target image on the right to decide what to change next.",
+    "You are close. Compare your result with the target and adjust one block at a time.",
+    "Almost done. One or two blocks still need to be added or moved.",
+    "You are on the right track. Use the target image to decide your next change.",
   ];
   setBaymaxState(
     pickLine(lines, stageKey + "-nearly-" + done),
